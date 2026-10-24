@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Remote view</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body class="remote">
+    <header class="toolbar">
+      <div class="colors" id="colors" aria-label="Pen colour"></div>
+      <button id="undo" type="button">Undo</button>
+      <button id="clear" type="button">Clear</button>
+      <button id="calibrate" type="button" aria-pressed="false">Calibrate</button>
+      <button id="reset-corners" type="button" hidden>Reset corners</button>
+      <span class="spacer"></span>
+      <label>Camera <select id="camera"></select></label>
+      <button id="open-projector" type="button">Open projector window</button>
+    </header>
+    <main class="stage-area">
+      <div class="stage" id="stage">
+        <video id="video" autoplay muted playsinline></video>
+        <p class="stage-message" id="message">Starting camera…</p>
+        <canvas id="ink"></canvas>
+      </div>
+    </main>
+    <p class="calibration-hint" id="calibration-hint" hidden>
+      First drag the numbered corners in the projector window onto the table corners. Then drag the corners
+      here onto the same table corners: the projected numbers show which is which.
+    </p>
+    <script type="module" src="/src/remote.js"></script>
+  </body>
+</html>

@@ -1,0 +1,289 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: #111;
+  color: #eee;
+}
+
+/* Start page */
+
+.home main {
+  max-width: 40rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+  line-height: 1.5;
+}
+
+.home a {
+  color: #64d2ff;
+}
+
+/* Remote view */
+
+.remote {
+  display: flex;
+  flex-direction: column;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #1c1c1e;
+  border-bottom: 1px solid #333;
+}
+
+.toolbar button,
+.toolbar select {
+  font: inherit;
+  color: inherit;
+  background: #2c2c2e;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+}
+
+.toolbar button:hover {
+  background: #3a3a3c;
+}
+
+.toolbar :focus-visible {
+  outline: 2px solid #64d2ff;
+  outline-offset: 2px;
+}
+
+.colors {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.toolbar .color {
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 3px solid #1c1c1e;
+  background: var(--c);
+  box-shadow: 0 0 0 1px #555;
+}
+
+.toolbar .color:hover {
+  background: var(--c);
+}
+
+.toolbar .color[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* The stage keeps the camera's aspect ratio and fits the space under the toolbar. */
+.stage-area {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+.stage {
+  --aspect: 1.7778;
+  position: relative;
+  aspect-ratio: var(--aspect);
+  width: min(100cqw, 100cqh * var(--aspect));
+  background: #222;
+  overflow: hidden;
+}
+
+.stage video,
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stage video {
+  object-fit: fill;
+}
+
+.stage canvas {
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.stage-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+  color: #999;
+}
+
+.stage-message[hidden] {
+  display: none;
+}
+
+.calibration-hint {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: #1c1c1e;
+  border-top: 1px solid #333;
+  color: #ccc;
+  font-size: 0.9rem;
+}
+
+.calibration-hint[hidden] {
+  display: none;
+}
+
+/* Calibration corners: drag them, or click one and use the arrow keys.
+   The exact point is the dot in the middle; the number sits inside the table. */
+
+.corner-handle {
+  appearance: none;
+  position: absolute;
+  z-index: 1;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: 0;
+  padding: 0;
+  translate: -50% -50%;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.25);
+  color: #fff;
+  font: inherit;
+  cursor: grab;
+  touch-action: none;
+}
+
+.corner-handle:active {
+  cursor: grabbing;
+}
+
+.corner-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: #fff;
+}
+
+/* The selected corner (the one the arrow keys move) gets a blue ring. */
+.corner-handle:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px #64d2ff;
+}
+
+.corner-handle[hidden] {
+  display: none;
+}
+
+.corner-label {
+  position: absolute;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 0 3px #000;
+  pointer-events: none;
+}
+
+.corner-handle[data-corner='1'] .corner-label {
+  left: 100%;
+  top: 100%;
+}
+
+.corner-handle[data-corner='2'] .corner-label {
+  right: 100%;
+  top: 100%;
+}
+
+.corner-handle[data-corner='3'] .corner-label {
+  right: 100%;
+  bottom: 100%;
+}
+
+.corner-handle[data-corner='4'] .corner-label {
+  left: 100%;
+  bottom: 100%;
+}
+
+/* Projector view: black means no light, so only the lines show on the table. */
+
+.projector {
+  background: #000;
+  overflow: hidden;
+}
+
+.projector-area {
+  position: fixed;
+  inset: 0;
+}
+
+.projector canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Bigger corners on the projector, so the camera can see the numbers on the table. */
+.projector .corner-handle {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+
+.projector .corner-label {
+  font-size: 2rem;
+}
+
+.hint {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  margin: 0;
+  color: #666;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+html.calibrating .hint {
+  color: #fff;
+}
+
+html:fullscreen:not(.calibrating) .hint {
+  display: none;
+}
+
+html:fullscreen:not(.calibrating) {
+  cursor: none;
+}
