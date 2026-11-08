@@ -8,6 +8,8 @@ import {
   saveCorners,
 } from './calibration.js'
 import { onMessage, send } from './channel.js'
+import { createPhonePanel } from './phone-panel.js'
+import { connectPhone } from './phone-viewer.js'
 import { COLORS, PEN_WIDTH, applyMessage, createSurface, drawStroke } from './strokes.js'
 
 const stage = document.querySelector('#stage')
@@ -176,9 +178,31 @@ document.querySelector('#open-projector').addEventListener('click', () => {
 // --- Camera ------------------------------------------------------------------------
 
 const CAMERA_KEY = 'cameraId'
+const PHONE = 'phone'
+
+let phone = null
+const phonePanel = createPhonePanel(document.querySelector('#phone-panel'), (msg) => phone?.send(msg))
+
+// Bumped on every switch, so a camera that finishes opening late can't take over.
+let sourceVersion = 0
+
+function stopCurrentSource() {
+  sourceVersion++
+  video.srcObject?.getTracks().forEach((track) => track.stop())
+  video.srcObject = null
+  phone?.disconnect()
+  phone = null
+  phonePanel.setVisible(false)
+}
+
+function showMessage(text) {
+  message.hidden = false
+  message.textContent = text
+}
 
 async function startCamera(deviceId) {
-  video.srcObject?.getTracks().forEach((track) => track.stop())
+  stopCurrentSource()
+  const version = sourceVersion
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: {
@@ -188,28 +212,60 @@ async function startCamera(deviceId) {
       },
       audio: false,
     })
+    if (version !== sourceVersion) {
+      stream.getTracks().forEach((track) => track.stop())
+      return
+    }
     video.srcObject = stream
     message.hidden = true
     const activeId = stream.getVideoTracks()[0].getSettings().deviceId
     saveCameraId(activeId)
     await listCameras(activeId)
   } catch (error) {
+    if (version !== sourceVersion) return
     // The saved camera may be unplugged: fall back to the default one.
     if (deviceId) return startCamera()
-    video.srcObject = null
-    message.hidden = false
-    message.textContent = `No camera (${error.name}). You can still draw.`
+    showMessage(`No camera (${error.name}). You can still draw, or select the phone camera.`)
+    await listCameras('')
   }
+}
+
+function startPhone() {
+  stopCurrentSource()
+  saveCameraId(PHONE)
+  listCameras(PHONE)
+  showMessage('Waiting for the phone…')
+  phonePanel.setConnected(false)
+  phonePanel.setVisible(true)
+  phone = connectPhone({
+    video,
+    onStats: phonePanel.showStats,
+    onStream(stream) {
+      video.srcObject = stream
+      if (stream) message.hidden = true
+      else showMessage('Waiting for the phone…')
+    },
+    onPeer: phonePanel.setConnected,
+    onStatus: phonePanel.update,
+    onUrls: phonePanel.setUrls,
+  })
+}
+
+function startSource(id) {
+  if (id === PHONE) startPhone()
+  else startCamera(id)
 }
 
 async function listCameras(selectedId) {
   const devices = await navigator.mediaDevices.enumerateDevices()
-  const cameras = devices.filter((device) => device.kind === 'videoinput')
-  cameraSelect.replaceChildren(
-    ...cameras.map(
-      (camera, i) => new Option(camera.label || `Camera ${i + 1}`, camera.deviceId, false, camera.deviceId === selectedId),
-    ),
+  // Without camera permission the browser hides the real cameras.
+  const cameras = devices.filter((device) => device.kind === 'videoinput' && device.deviceId)
+  const options = cameras.map(
+    (camera, i) => new Option(camera.label || `Camera ${i + 1}`, camera.deviceId, false, camera.deviceId === selectedId),
   )
+  if (!options.length) options.push(new Option('Laptop camera', '', false, selectedId === ''))
+  options.push(new Option('Phone camera', PHONE, false, selectedId === PHONE))
+  cameraSelect.replaceChildren(...options)
 }
 
 // Match the stage to the camera's aspect ratio, so 0–1 coordinates cover exactly the image.
@@ -221,7 +277,7 @@ function updateAspect() {
 
 video.addEventListener('loadedmetadata', updateAspect)
 video.addEventListener('resize', updateAspect)
-cameraSelect.addEventListener('change', () => startCamera(cameraSelect.value))
+cameraSelect.addEventListener('change', () => startSource(cameraSelect.value))
 
 function loadCameraId() {
   try {
@@ -240,7 +296,7 @@ function saveCameraId(id) {
 }
 
 if (navigator.mediaDevices?.getUserMedia) {
-  startCamera(loadCameraId())
+  startSource(loadCameraId())
 } else {
   message.textContent = 'Camera needs localhost or https. You can still draw.'
 }

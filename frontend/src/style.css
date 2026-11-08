@@ -95,9 +95,185 @@ body {
   flex: 1;
 }
 
-/* The stage keeps the camera's aspect ratio and fits the space under the toolbar. */
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* Phone camera controls */
+
+.phone-panel {
+  flex: none;
+  width: 19rem;
+  padding: 0.75rem;
+  overflow-y: auto;
+  background: #1c1c1e;
+  border-left: 1px solid #333;
+  font-size: 0.9rem;
+}
+
+.phone-panel[hidden] {
+  display: none;
+}
+
+.phone-panel h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.phone-state {
+  margin: 0 0 0.5rem;
+}
+
+.phone-urls {
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  color: #64d2ff;
+}
+
+.phone-urls[hidden] {
+  display: none;
+}
+
+.phone-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.phone-row[hidden] {
+  display: none;
+}
+
+.phone-row select,
+.phone-row input[type='range'] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+}
+
+.phone-row output {
+  grid-column: 2;
+  grid-row: 1;
+  color: #999;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-panel select,
+.phone-panel button {
+  font: inherit;
+  color: inherit;
+  background: #2c2c2e;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.phone-panel button {
+  cursor: pointer;
+}
+
+.phone-panel button:hover {
+  background: #3a3a3c;
+}
+
+.phone-panel :focus-visible {
+  outline: 2px solid #64d2ff;
+  outline-offset: 2px;
+}
+
+.phone-buttons {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.phone-panel h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.9rem;
+}
+
+.phone-stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.15rem 0.5rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.phone-stats dt {
+  color: #999;
+}
+
+.phone-stats dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-error {
+  margin: 0.5rem 0 0;
+  color: #ff9f96;
+}
+
+.phone-error[hidden] {
+  display: none;
+}
+
+/* Phone page */
+
+.camera {
+  display: flex;
+  flex-direction: column;
+  background: #000;
+}
+
+.camera video {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  object-fit: contain;
+}
+
+.camera-info {
+  padding: 0.75rem;
+  background: #1c1c1e;
+}
+
+.camera-info p {
+  margin: 0 0 0.5rem;
+}
+
+.camera-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.camera-buttons button {
+  font: inherit;
+  color: inherit;
+  background: #2c2c2e;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+
+.camera-note {
+  color: #999;
+  font-size: 0.85rem;
+}
+
+/* The stage keeps the camera's aspect ratio and fits the space beside the panel. */
 .stage-area {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: grid;
   place-items: center;

@@ -9,11 +9,27 @@ npm install
 npm run dev
 ```
 
-1. Open http://localhost:5173/remote.html and allow the camera.
+The dev server uses HTTPS with a self-signed certificate, so the browser shows a warning the first time. Choose Advanced and continue.
+
+1. Open https://localhost:5173/remote.html and allow the camera.
 2. Click **Open projector window**, drag the window to the projector screen, and press **F** for full screen.
 3. Draw on the camera image. The lines appear in the projector window.
 
 Both windows must be in the same browser, because they talk through a `BroadcastChannel`. The camera only works on `localhost` or `https`.
+
+## Phone camera
+
+The phone streams its camera to the laptop over Wi-Fi, and the laptop controls it.
+
+1. Put the phone and laptop on the same network. University Wi-Fi often blocks devices from reaching each other, so a Windows Mobile Hotspot on the laptop is the safest choice.
+2. In the remote view, set **Camera** to **Phone camera**. The panel on the right shows the address to open.
+3. Open that address in **Firefox** on the phone, accept the certificate warning and allow the camera. If the page doesn't load, allow Node.js through Windows Firewall. On the Xiaomi 14 the back camera falls to about 4 fps in Chrome, but stays at 30 fps in Firefox. Firefox doesn't offer zoom, focus or exposure controls, so those only appear in Chrome.
+4. On the phone, tap **Lock landscape** so the image doesn't flip when the phone points down.
+5. Check the camera and resolution in the panel. It only shows the controls the browser reports, and the phone remembers them.
+
+Set these before calibrating. Changing the camera or zoom afterwards means calibrating again.
+
+The panel's **Connection** section shows live frame rate, resolution and network numbers. Firefox uses VP8 and other browsers H.264. To compare, add `?codec=vp8` or `?codec=h264` to the phone page's address.
 
 ## Calibrate
 
@@ -33,6 +49,11 @@ remote.html / src/remote.js        camera + drawing, owns the drawing state
 projector.html / src/projector.js  drawings only, full screen on the projector
 src/strokes.js                     stroke data, applying messages, drawing to a canvas
 src/calibration.js                 corners, perspective transform, grid, draggable corner handles
+camera.html / src/camera.js        runs on the phone: captures, streams, applies camera settings
+src/phone-viewer.js                laptop side of the phone connection
+src/phone-panel.js                 phone camera controls in the remote view
+src/signaling.js                   client for the relay
+server/signaling.js                relay between phone and laptop, runs inside the dev server
 src/channel.js                     messages between the views (swap for a WebSocket later)
 src/style.css                      styles for all pages
 ```

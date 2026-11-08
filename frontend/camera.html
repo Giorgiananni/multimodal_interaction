@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Phone camera</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body class="camera">
+    <video id="preview" autoplay muted playsinline></video>
+    <div class="camera-info">
+      <p id="status">Starting camera…</p>
+      <div class="camera-buttons">
+        <button id="lock-landscape" type="button">Lock landscape</button>
+        <button id="lock-flipped" type="button">Lock landscape, flipped</button>
+      </div>
+      <p class="camera-note">Keep this page open and on screen. The laptop controls the camera.</p>
+    </div>
+    <script type="module" src="/src/camera.js"></script>
+  </body>
+</html>
