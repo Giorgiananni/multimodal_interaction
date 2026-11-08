@@ -1,5 +1,7 @@
+import { measureProjector, setDots } from './auto-calibration.js'
 import {
   DEFAULT_CORNERS,
+  applyHomography,
   copyCorners,
   createCornerEditor,
   drawGrid,
@@ -46,6 +48,12 @@ let showSizePreview = false
 const CAMERA_CORNERS_KEY = 'cameraCorners'
 let cameraCorners = loadCorners(CAMERA_CORNERS_KEY)
 let calibrating = false
+// The running automatic calibration: { phase: 'measuring', controller } while the dots
+// flash, then { phase: 'corners', matrix, points } while the table corners are clicked.
+let auto = null
+// Camera-to-projector mapping from the dots. Kept while fine-tuning, so the projector's
+// corners can follow the camera's corners.
+let measuredMatrix = null
 
 const surface = createSurface(canvas, (ctx, width, height) => {
   const toPixel = ([x, y]) => [x * width, y * height]
@@ -55,17 +63,21 @@ const surface = createSurface(canvas, (ctx, width, height) => {
   ctx.save()
   ctx.scale(view.zoom, view.zoom)
   ctx.translate(-view.x * width, -view.y * height)
-  for (const stroke of strokes) {
-    // With drawings hidden, the camera shows the projected result. The stroke
-    // being drawn stays visible, so the pen doesn't feel disconnected.
-    if (hideDrawings && stroke.id !== active?.id) continue
-    drawStroke(ctx, stroke, toPixel, stroke.width * tableWidth)
+  if (auto) {
+    for (const point of auto.points ?? []) outlineCircle(ctx, toPixel(point), CLICKED_CORNER_RADIUS / view.zoom, 1 / view.zoom)
+  } else {
+    for (const stroke of strokes) {
+      // With drawings hidden, the camera shows the projected result. The stroke
+      // being drawn stays visible, so the pen doesn't feel disconnected.
+      if (hideDrawings && stroke.id !== active?.id) continue
+      drawStroke(ctx, stroke, toPixel, stroke.width * tableWidth)
+    }
+    // Outline of the table, with a grid while calibrating.
+    const tableToView = homography(DEFAULT_CORNERS, cameraCorners)
+    const grid = calibrating ? {} : { divisions: 1, alpha: 0.35 }
+    drawGrid(ctx, tableToView, width, height, { ...grid, lineScale: 1 / view.zoom })
+    drawBrushPreview(ctx, width, height, tableWidth)
   }
-  // Outline of the table, with a grid while calibrating.
-  const tableToView = homography(DEFAULT_CORNERS, cameraCorners)
-  const grid = calibrating ? {} : { divisions: 1, alpha: 0.35 }
-  drawGrid(ctx, tableToView, width, height, { ...grid, lineScale: 1 / view.zoom })
-  drawBrushPreview(ctx, width, height, tableWidth)
   ctx.restore()
 
   // While a slider moves the pointer is on the toolbar, so show the size in the middle.
@@ -121,8 +133,13 @@ function dispatch(msg) {
 function sendEverything() {
   send({ type: 'state', strokes })
   send({ type: 'camera-corners', corners: cameraCorners })
-  send({ type: 'calibrate', on: calibrating })
+  announceCalibrating()
   send({ type: 'cursor', point: null })
+  setDots(null)
+}
+
+function announceCalibrating() {
+  send({ type: 'calibrate', on: calibrating, locked: measuredMatrix !== null })
 }
 
 onMessage((msg) => {
@@ -148,7 +165,11 @@ const clamp = (value) => Math.min(1, Math.max(0, value))
 const round = (value) => Math.round(value * 10000) / 10000
 
 canvas.addEventListener('pointerdown', (event) => {
-  if (active || calibrating) return
+  if (auto?.phase === 'corners' && event.button === 0) {
+    addTableCorner(toImagePoint(event))
+    return
+  }
+  if (active || calibrating || auto?.phase === 'measuring') return
   const wantsPan = toolName === 'pan' || event.button === 1 || event.button === 2
   if (!wantsPan && event.pointerType === 'mouse' && event.button !== 0) return
   canvas.setPointerCapture(event.pointerId)
@@ -166,6 +187,7 @@ canvas.addEventListener('pointerdown', (event) => {
 canvas.addEventListener('pointermove', (event) => {
   moveCursor(event)
   brushPoint = toImagePoint(event)
+  showCornersOnTable()
   surface.requestRender()
   if (!active || event.pointerId !== active.pointerId) return
 
@@ -195,6 +217,7 @@ canvas.addEventListener('pointercancel', endPointer)
 canvas.addEventListener('pointerleave', () => {
   hideCursor()
   brushPoint = null
+  showCornersOnTable()
   surface.requestRender()
 })
 // The right button moves the view.
@@ -252,7 +275,7 @@ let cursorFrameQueued = false
 let cursorIdleTimer = null
 
 function moveCursor(event) {
-  if (!showCursor || calibrating) return
+  if (!showCursor || calibrating || auto) return
   cursorPoint = toImagePoint(event)
   clearTimeout(cursorIdleTimer)
   cursorIdleTimer = setTimeout(hideCursor, CURSOR_IDLE_MS)
@@ -276,9 +299,7 @@ function hideCursor() {
 const cornerEditor = createCornerEditor(stage, {
   onChange(corners) {
     // Send while dragging, so the lines on the table move live.
-    cameraCorners = corners
-    send({ type: 'camera-corners', corners })
-    surface.requestRender()
+    setCameraCorners(corners)
   },
   onCommit(corners) {
     saveCorners(CAMERA_CORNERS_KEY, corners)
@@ -286,11 +307,33 @@ const cornerEditor = createCornerEditor(stage, {
 })
 cornerEditor.setCorners(cameraCorners)
 
+function setCameraCorners(corners) {
+  cameraCorners = corners
+  send({ type: 'camera-corners', corners })
+  // With a measured mapping, the projector's corners are simply where these land.
+  const projected = measuredMatrix && corners.map((point) => applyHomography(measuredMatrix, point))
+  if (projected?.every(Boolean)) send({ type: 'projector-corners', corners: projected })
+  surface.requestRender()
+}
+
+const HINT_MANUAL =
+  'First drag the numbered corners in the projector window onto the table corners. Then drag the corners ' +
+  'here onto the same table corners: the projected numbers show which is which.'
+const HINT_FINE_TUNE =
+  'Check on the table that the projected grid lines up with the table. Drag a corner here if it needs ' +
+  'adjusting, then click Calibrate to finish.'
+
+function showCalibrationHint(text) {
+  calibrationHint.hidden = !text
+  calibrationHint.textContent = text ?? ''
+}
+
 function setCalibrating(on) {
   calibrating = on
+  if (!on) measuredMatrix = null
   calibrateButton.setAttribute('aria-pressed', String(on))
-  resetCornersButton.hidden = !on
-  calibrationHint.hidden = !on
+  resetCornersButton.hidden = !on || measuredMatrix !== null
+  showCalibrationHint(on ? (measuredMatrix ? HINT_FINE_TUNE : HINT_MANUAL) : null)
   cornerEditor.setVisible(on)
   if (on) {
     hideCursor()
@@ -301,17 +344,117 @@ function setCalibrating(on) {
 }
 
 calibrateButton.addEventListener('click', () => {
+  stopAuto()
   setCalibrating(!calibrating)
-  send({ type: 'calibrate', on: calibrating })
+  announceCalibrating()
 })
 
 resetCornersButton.addEventListener('click', () => {
-  cameraCorners = copyCorners(DEFAULT_CORNERS)
-  cornerEditor.setCorners(cameraCorners)
-  saveCorners(CAMERA_CORNERS_KEY, cameraCorners)
-  send({ type: 'camera-corners', corners: cameraCorners })
-  surface.requestRender()
+  const corners = copyCorners(DEFAULT_CORNERS)
+  cornerEditor.setCorners(corners)
+  saveCorners(CAMERA_CORNERS_KEY, corners)
+  setCameraCorners(corners)
 })
+
+// --- Automatic calibration ---------------------------------------------------------
+
+const autoButton = document.querySelector('#auto-calibrate')
+// In screen pixels.
+const CLICKED_CORNER_RADIUS = 8
+// Dots that show on the table where the pointer and the clicked corners are.
+const POINTER_DOT_RADIUS = 0.006
+// Closer than this (0–1) to a corner already placed is an accidental double click.
+const MIN_CORNER_DISTANCE = 0.02
+
+function setAuto(state) {
+  auto = state
+  autoButton.textContent = state ? 'Cancel' : 'Auto calibrate'
+  surface.requestRender()
+}
+
+function stopAuto() {
+  if (!auto) return
+  auto.controller?.abort()
+  setAuto(null)
+  setDots(null)
+  showCalibrationHint(null)
+}
+
+async function startAuto() {
+  setCalibrating(false)
+  announceCalibrating()
+  hideCursor()
+  setView(1, 0, 0)
+  const controller = new AbortController()
+  setAuto({ phase: 'measuring', controller })
+  showCalibrationHint('Keep the table clear and the camera still…')
+  try {
+    const { matrix, used, total } = await measureProjector(video, controller.signal, (dot, dots) => {
+      showCalibrationHint(`Keep the table clear and the camera still. Measuring dot ${dot} of ${dots}…`)
+    })
+    setAuto({ phase: 'corners', matrix, points: [] })
+    showCalibrationHint(
+      `Measured ${used} of ${total} dots. Now click the four corners of the table in the camera image. ` +
+        'A dot on the table follows the pointer, so you can see that it lands in the right place.',
+    )
+  } catch (error) {
+    if (controller.signal.aborted) return
+    setAuto(null)
+    setDots(null)
+    showCalibrationHint(error.message)
+  }
+}
+
+autoButton.addEventListener('click', () => {
+  if (auto) stopAuto()
+  else startAuto()
+})
+
+function showCornersOnTable() {
+  if (auto?.phase !== 'corners') return
+  const points = brushPoint ? [...auto.points, brushPoint] : auto.points
+  const dots = points.map((point) => applyHomography(auto.matrix, point)).filter(Boolean)
+  setDots(dots, POINTER_DOT_RADIUS)
+}
+
+function addTableCorner(point) {
+  const distanceTo = ([x, y]) => Math.hypot(x - point[0], y - point[1])
+  if (auto.points.some((placed) => distanceTo(placed) < MIN_CORNER_DISTANCE)) return
+  auto.points.push(point)
+  showCornersOnTable()
+  surface.requestRender()
+  if (auto.points.length === 4) finishTableCorners()
+}
+
+// Corner 1 is top-left in the camera image, then clockwise, whatever order they were clicked in.
+function sortCorners(points) {
+  const centerX = points.reduce((sum, [x]) => sum + x, 0) / points.length
+  const centerY = points.reduce((sum, [, y]) => sum + y, 0) / points.length
+  const clockwise = points.toSorted((a, b) => Math.atan2(a[1] - centerY, a[0] - centerX) - Math.atan2(b[1] - centerY, b[0] - centerX))
+  const sums = clockwise.map(([x, y]) => x + y)
+  const first = sums.indexOf(Math.min(...sums))
+  return [...clockwise.slice(first), ...clockwise.slice(0, first)]
+}
+
+function finishTableCorners() {
+  const { matrix, points } = auto
+  const corners = sortCorners(points)
+  if (!corners.every((point) => applyHomography(matrix, point))) {
+    auto.points = []
+    showCalibrationHint('Those corners can\'t be reached by the projector. Click the four table corners again.')
+    showCornersOnTable()
+    surface.requestRender()
+    return
+  }
+  setAuto(null)
+  setDots(null)
+  measuredMatrix = matrix
+  cornerEditor.setCorners(corners)
+  saveCorners(CAMERA_CORNERS_KEY, corners)
+  setCameraCorners(corners)
+  setCalibrating(true)
+  announceCalibrating()
+}
 
 // --- Toolbar -----------------------------------------------------------------------
 

@@ -21,19 +21,33 @@ export const DEFAULT_CORNERS = [
 // Returns the 3×3 matrix (as 9 numbers) that maps the four src points onto the four dst
 // points, or null if the corners are unusable (three of them on one line).
 export function homography(src, dst) {
-  const rows = []
-  for (let i = 0; i < 4; i++) {
-    const [x, y] = src[i]
+  return toMatrix(solve(equations(src, dst)), src)
+}
+
+// The best transform through more than four pairs of points (least squares).
+export function fitHomography(src, dst) {
+  const rows = equations(src, dst)
+  const normal = Array.from({ length: 8 }, (_, i) =>
+    Array.from({ length: 9 }, (_, j) => rows.reduce((sum, row) => sum + row[i] * row[j], 0)),
+  )
+  return toMatrix(solve(normal), src)
+}
+
+function equations(src, dst) {
+  return src.flatMap(([x, y], i) => {
     const [X, Y] = dst[i]
-    rows.push([x, y, 1, 0, 0, 0, -X * x, -X * y, X])
-    rows.push([0, 0, 0, x, y, 1, -Y * x, -Y * y, Y])
-  }
-  const h = solve(rows)
+    return [
+      [x, y, 1, 0, 0, 0, -X * x, -X * y, X],
+      [0, 0, 0, x, y, 1, -Y * x, -Y * y, Y],
+    ]
+  })
+}
+
+function toMatrix(h, [[x0, y0]]) {
   if (!h) return null
   const matrix = [...h, 1]
   // The matrix can be scaled freely. Make w positive at the corners, so a negative w
   // reliably means "beyond the horizon" in applyHomography.
-  const [x0, y0] = src[0]
   const w0 = matrix[6] * x0 + matrix[7] * y0 + matrix[8]
   return w0 < 0 ? matrix.map((value) => -value) : matrix
 }

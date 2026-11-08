@@ -54,6 +54,17 @@ The panel's **Connection** section shows live frame rate, resolution and network
 
 Do this once per setup, and again whenever the projector, camera or table moves.
 
+### Automatic
+
+1. Put the projector window on the projector and press **F** for full screen. Keep the table clear and the camera still.
+2. Click **Auto calibrate**. The projector flashes 12 dots, one at a time, and the camera finds them. Dots that miss the table are left out, but at least 6 must land on it.
+3. Click the four table corners in the camera image, in any order. A small dot on the table follows the pointer, so you can check it lands in the right place. Scrolling zooms in for a more exact click.
+4. The table shows a grid. If it's slightly off, drag a corner in the remote view, then click **Calibrate** to finish.
+
+If it can't find enough dots, dim the room and check that the camera sees the projected picture.
+
+### By hand
+
 1. Click **Calibrate** in the remote view (or press **C** in the projector window). Both windows show four numbered corners and a grid.
 2. **Projector window:** drag corners 1–4 onto the table corners. Corner 1 is the corner that looks top-left in the camera image, then go clockwise. Click a corner and use the arrow keys to fine-tune (Shift moves 10× further). **R** resets.
 3. **Remote view:** you now see the projected numbers on the table in the camera image. Drag each numbered corner onto the matching one.
@@ -68,6 +79,7 @@ remote.html / src/remote.js        camera + drawing, owns the drawing state
 projector.html / src/projector.js  drawings only, full screen on the projector
 src/strokes.js                     stroke data, applying messages, drawing to a canvas
 src/calibration.js                 corners, perspective transform, grid, draggable corner handles
+src/auto-calibration.js            measures the camera-to-projector mapping with projected dots
 camera.html / src/camera.js        runs on the phone: captures, streams, applies camera settings
 src/phone-viewer.js                laptop side of the phone connection
 src/phone-panel.js                 phone camera controls in the remote view

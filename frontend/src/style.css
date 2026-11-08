@@ -499,10 +499,12 @@ html.calibrating .hint {
   color: #fff;
 }
 
-html:fullscreen:not(.calibrating) .hint {
+html:fullscreen:not(.calibrating) .hint,
+html.measuring .hint {
   display: none;
 }
 
-html:fullscreen:not(.calibrating) {
+html:fullscreen:not(.calibrating),
+html.measuring {
   cursor: none;
 }

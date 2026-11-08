@@ -23,6 +23,7 @@
       <button id="show-cursor" class="toggle" type="button" aria-pressed="true">Show cursor</button>
       <button id="hide-drawings" class="toggle" type="button" aria-pressed="false">Hide drawings</button>
       <button id="calibrate" class="toggle" type="button" aria-pressed="false">Calibrate</button>
+      <button id="auto-calibrate" type="button">Auto calibrate</button>
       <button id="reset-corners" type="button" hidden>Reset corners</button>
       <span class="spacer"></span>
       <label>Camera <select id="camera"></select></label>
@@ -38,10 +39,7 @@
       </main>
       <aside class="phone-panel" id="phone-panel" hidden></aside>
     </div>
-    <p class="calibration-hint" id="calibration-hint" hidden>
-      First drag the numbered corners in the projector window onto the table corners. Then drag the corners
-      here onto the same table corners: the projected numbers show which is which.
-    </p>
+    <p class="calibration-hint" id="calibration-hint" hidden></p>
     <script type="module" src="/src/remote.js"></script>
   </body>
 </html>

@@ -27,6 +27,11 @@ let cameraCorners = copyCorners(DEFAULT_CORNERS)
 let calibrating = false
 // Where the remote person is pointing, in camera image coordinates, or null.
 let cursor = null
+// White dots on black for automatic calibration, in place of everything else. Null normally.
+let dots = null
+let dotRadius = 0
+// True when the mapping was measured, so the projector's corners follow the remote view.
+let locked = false
 
 let cameraToProjector = null
 let tableToProjector = null
@@ -38,6 +43,15 @@ function updateTransforms() {
 updateTransforms()
 
 const surface = createSurface(canvas, (ctx, width, height) => {
+  if (dots) {
+    ctx.fillStyle = '#ffffff'
+    for (const [x, y] of dots) {
+      ctx.beginPath()
+      ctx.arc(x * width, y * height, dotRadius * width, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    return
+  }
   if (!cameraToProjector) return
 
   // Only draw on the table.
@@ -82,10 +96,17 @@ onMessage((msg) => {
   if (msg.type === 'camera-corners') {
     if (isCorners(msg.corners)) cameraCorners = msg.corners
     updateTransforms()
+  } else if (msg.type === 'projector-corners') {
+    if (isCorners(msg.corners)) setProjectorCorners(msg.corners)
   } else if (msg.type === 'calibrate') {
-    setCalibrating(msg.on)
+    setCalibrating(msg.on, msg.locked)
   } else if (msg.type === 'cursor') {
     cursor = msg.point
+  } else if (msg.type === 'dots') {
+    dots = msg.dots
+    dotRadius = msg.radius
+    document.documentElement.classList.toggle('measuring', dots !== null)
+    if (msg.seq !== undefined) requestAnimationFrame(() => send({ type: 'dots-shown', seq: msg.seq }))
   } else {
     applyMessage(strokes, msg)
   }
@@ -114,24 +135,28 @@ const HINTS = {
   calibrating:
     'Drag the numbered corners onto the table corners (1 = top-left in the camera image, then clockwise). ' +
     'Click a corner and use the arrow keys to fine-tune · R: reset · C: done',
+  locked: 'Check that the grid lines up with the table. Fine-tune the corners in the remote view · C: done',
 }
 
-function setCalibrating(on) {
+function setCalibrating(on, isLocked = false) {
   calibrating = on
+  locked = on && isLocked
   document.documentElement.classList.toggle('calibrating', on)
-  cornerEditor.setVisible(on)
-  hint.textContent = on ? HINTS.calibrating : HINTS.normal
+  cornerEditor.setVisible(on && !locked)
+  hint.textContent = locked ? HINTS.locked : on ? HINTS.calibrating : HINTS.normal
   surface.requestRender()
 }
 setCalibrating(false)
 
-function resetCorners() {
-  projectorCorners = copyCorners(DEFAULT_CORNERS)
-  cornerEditor.setCorners(projectorCorners)
-  saveCorners(PROJECTOR_CORNERS_KEY, projectorCorners)
+function setProjectorCorners(corners) {
+  projectorCorners = corners
+  cornerEditor.setCorners(corners)
+  saveCorners(PROJECTOR_CORNERS_KEY, corners)
   updateTransforms()
   surface.requestRender()
 }
+
+const resetCorners = () => setProjectorCorners(copyCorners(DEFAULT_CORNERS))
 
 // --- Keys --------------------------------------------------------------------------
 
@@ -144,11 +169,11 @@ window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return
   const key = event.key.toLowerCase()
   if (key === 'f') toggleFullscreen()
-  if (key === 'c') {
+  if (key === 'c' && !dots) {
     setCalibrating(!calibrating)
     send({ type: 'calibrate', on: calibrating })
   }
-  if (key === 'r' && calibrating) resetCorners()
+  if (key === 'r' && calibrating && !locked) resetCorners()
 })
 
 window.addEventListener('dblclick', () => {
