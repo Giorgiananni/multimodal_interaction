@@ -6,11 +6,20 @@ import {
   homography,
   loadCorners,
   saveCorners,
+  tableWidthInPixels,
 } from './calibration.js'
 import { onMessage, send } from './channel.js'
 import { createPhonePanel } from './phone-panel.js'
 import { connectPhone } from './phone-viewer.js'
-import { COLORS, PEN_WIDTH, applyMessage, createSurface, drawStroke } from './strokes.js'
+import {
+  COLORS,
+  TOOLS,
+  applyMessage,
+  createSurface,
+  drawStroke,
+  hasFadingStrokes,
+  removeFadedStrokes,
+} from './strokes.js'
 
 const stage = document.querySelector('#stage')
 const video = document.querySelector('#video')
@@ -23,6 +32,15 @@ const calibrationHint = document.querySelector('#calibration-hint')
 
 const strokes = []
 let color = COLORS[0].value
+let toolName = 'pen'
+// Each tool remembers its own width and opacity.
+const toolSettings = structuredClone(TOOLS)
+let hideDrawings = false
+// The visible part of the camera image: its top-left corner (0–1) and how far it's zoomed in.
+const view = { zoom: 1, x: 0, y: 0 }
+// Where the pointer is over the image, for the size preview.
+let brushPoint = null
+let showSizePreview = false
 
 // Where the table corners are in the camera image (0–1).
 const CAMERA_CORNERS_KEY = 'cameraCorners'
@@ -31,11 +49,66 @@ let calibrating = false
 
 const surface = createSurface(canvas, (ctx, width, height) => {
   const toPixel = ([x, y]) => [x * width, y * height]
-  for (const stroke of strokes) drawStroke(ctx, stroke, toPixel, stroke.width * width)
+  const tableWidth = tableWidthInPixels(cameraCorners, width, height)
+  removeFadedStrokes(strokes, Date.now())
+
+  ctx.save()
+  ctx.scale(view.zoom, view.zoom)
+  ctx.translate(-view.x * width, -view.y * height)
+  for (const stroke of strokes) {
+    // With drawings hidden, the camera shows the projected result. The stroke
+    // being drawn stays visible, so the pen doesn't feel disconnected.
+    if (hideDrawings && stroke.id !== active?.id) continue
+    drawStroke(ctx, stroke, toPixel, stroke.width * tableWidth)
+  }
   // Outline of the table, with a grid while calibrating.
   const tableToView = homography(DEFAULT_CORNERS, cameraCorners)
-  drawGrid(ctx, tableToView, width, height, calibrating ? {} : { divisions: 1, alpha: 0.35 })
+  const grid = calibrating ? {} : { divisions: 1, alpha: 0.35 }
+  drawGrid(ctx, tableToView, width, height, { ...grid, lineScale: 1 / view.zoom })
+  drawBrushPreview(ctx, width, height, tableWidth)
+  ctx.restore()
+
+  // While a slider moves the pointer is on the toolbar, so show the size in the middle.
+  const { width: size } = toolSettings[toolName]
+  if (showSizePreview && size !== undefined) {
+    drawFootprint(ctx, [width / 2, height / 2], (size * tableWidth * view.zoom) / 2, 1)
+  }
+  if (hasFadingStrokes(strokes)) surface.requestRender()
 })
+
+// The pen's footprint under the pointer, at the size it will have on the table.
+function drawBrushPreview(ctx, width, height, tableWidth) {
+  if (!brushPoint || calibrating || active || toolName === 'pan') return
+  const center = [brushPoint[0] * width, brushPoint[1] * height]
+  drawFootprint(ctx, center, (toolSettings[toolName].width * tableWidth) / 2, 1 / view.zoom)
+}
+
+// A filled dot for tools that draw, an empty ring for the eraser.
+function drawFootprint(ctx, [x, y], radius, lineScale) {
+  if (!toolSettings[toolName].erases) {
+    ctx.fillStyle = color
+    ctx.globalAlpha = toolSettings[toolName].opacity
+    ctx.beginPath()
+    ctx.arc(x, y, radius, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.globalAlpha = 1
+  }
+  outlineCircle(ctx, [x, y], radius, lineScale)
+}
+
+// Dark and light rings, so it's visible over any part of the image.
+function outlineCircle(ctx, [x, y], radius, lineScale) {
+  for (const [style, width] of [
+    ['rgba(0, 0, 0, 0.6)', 3],
+    ['#ffffff', 1],
+  ]) {
+    ctx.strokeStyle = style
+    ctx.lineWidth = width * lineScale
+    ctx.beginPath()
+    ctx.arc(x, y, radius, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+}
 
 // Every change goes through here: apply it locally, then tell the projector.
 function dispatch(msg) {
@@ -49,6 +122,7 @@ function sendEverything() {
   send({ type: 'state', strokes })
   send({ type: 'camera-corners', corners: cameraCorners })
   send({ type: 'calibrate', on: calibrating })
+  send({ type: 'cursor', point: null })
 }
 
 onMessage((msg) => {
@@ -60,12 +134,13 @@ sendEverything()
 
 // --- Drawing -----------------------------------------------------------------------
 
-let active = null // { pointerId, id } of the stroke being drawn
+// What the pointer is doing: { pointerId, id } drawing a stroke, or { pointerId, panning, ... } moving the view.
+let active = null
 
 function toImagePoint(event) {
   const rect = canvas.getBoundingClientRect()
-  const x = clamp((event.clientX - rect.left) / rect.width)
-  const y = clamp((event.clientY - rect.top) / rect.height)
+  const x = clamp(view.x + (event.clientX - rect.left) / rect.width / view.zoom)
+  const y = clamp(view.y + (event.clientY - rect.top) / rect.height / view.zoom)
   return [round(x), round(y)]
 }
 
@@ -74,28 +149,127 @@ const round = (value) => Math.round(value * 10000) / 10000
 
 canvas.addEventListener('pointerdown', (event) => {
   if (active || calibrating) return
-  if (event.pointerType === 'mouse' && event.button !== 0) return
+  const wantsPan = toolName === 'pan' || event.button === 1 || event.button === 2
+  if (!wantsPan && event.pointerType === 'mouse' && event.button !== 0) return
   canvas.setPointerCapture(event.pointerId)
+
+  if (wantsPan) {
+    active = { pointerId: event.pointerId, panning: true, clientX: event.clientX, clientY: event.clientY, x: view.x, y: view.y }
+    return
+  }
+
+  const { width, opacity, fades, erases } = toolSettings[toolName]
   active = { pointerId: event.pointerId, id: crypto.randomUUID() }
-  dispatch({ type: 'begin', id: active.id, color, width: PEN_WIDTH, point: toImagePoint(event) })
+  dispatch({ type: 'begin', id: active.id, color, width, opacity, fades, erases, point: toImagePoint(event) })
 })
 
 canvas.addEventListener('pointermove', (event) => {
+  moveCursor(event)
+  brushPoint = toImagePoint(event)
+  surface.requestRender()
   if (!active || event.pointerId !== active.pointerId) return
+
+  if (active.panning) {
+    const rect = canvas.getBoundingClientRect()
+    const x = active.x - (event.clientX - active.clientX) / rect.width / view.zoom
+    const y = active.y - (event.clientY - active.clientY) / rect.height / view.zoom
+    setView(view.zoom, x, y)
+    return
+  }
+
   // Coalesced events give every sample the pen produced, not just one per frame.
   const coalesced = event.getCoalescedEvents?.() ?? []
-  const events = coalesced.length ? coalesced : [event]
-  dispatch({ type: 'points', id: active.id, points: events.map(toImagePoint) })
+  const points = (coalesced.length ? coalesced : [event]).map(toImagePoint)
+  dispatch({ type: 'points', id: active.id, points })
 })
 
-function endStroke(event) {
+function endPointer(event) {
   if (!active || event.pointerId !== active.pointerId) return
-  dispatch({ type: 'end', id: active.id })
+  if (!active.panning) dispatch({ type: 'end', id: active.id })
   active = null
+  surface.requestRender()
 }
 
-canvas.addEventListener('pointerup', endStroke)
-canvas.addEventListener('pointercancel', endStroke)
+canvas.addEventListener('pointerup', endPointer)
+canvas.addEventListener('pointercancel', endPointer)
+canvas.addEventListener('pointerleave', () => {
+  hideCursor()
+  brushPoint = null
+  surface.requestRender()
+})
+// The right button moves the view.
+canvas.addEventListener('contextmenu', (event) => event.preventDefault())
+
+// --- Digital zoom ------------------------------------------------------------------
+
+const MAX_ZOOM = 6
+const ZOOM_STEP = 1.5
+const zoomLevel = document.querySelector('#zoom-level')
+
+// Only the remote view zooms. The drawings on the table stay where they are.
+function setView(zoom, x, y) {
+  view.zoom = Math.min(MAX_ZOOM, Math.max(1, zoom))
+  const largest = 1 - 1 / view.zoom
+  view.x = Math.min(largest, Math.max(0, x))
+  view.y = Math.min(largest, Math.max(0, y))
+  video.style.transform = view.zoom > 1 ? `scale(${view.zoom}) translate(${-view.x * 100}%, ${-view.y * 100}%)` : ''
+  zoomLevel.textContent = `${Math.round(view.zoom * 10) / 10}×`
+  surface.requestRender()
+}
+
+// Zooms while keeping one spot of the view in place (0–1 across the visible area).
+function zoomAround(zoom, anchorX, anchorY) {
+  if (calibrating) return
+  const clamped = Math.min(MAX_ZOOM, Math.max(1, zoom))
+  const imageX = view.x + anchorX / view.zoom
+  const imageY = view.y + anchorY / view.zoom
+  setView(clamped, imageX - anchorX / clamped, imageY - anchorY / clamped)
+}
+
+canvas.addEventListener(
+  'wheel',
+  (event) => {
+    event.preventDefault()
+    const rect = canvas.getBoundingClientRect()
+    const factor = Math.exp(-event.deltaY * 0.0015)
+    zoomAround(view.zoom * factor, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height)
+    brushPoint = toImagePoint(event)
+  },
+  { passive: false },
+)
+
+document.querySelector('#zoom-in').addEventListener('click', () => zoomAround(view.zoom * ZOOM_STEP, 0.5, 0.5))
+document.querySelector('#zoom-out').addEventListener('click', () => zoomAround(view.zoom / ZOOM_STEP, 0.5, 0.5))
+document.querySelector('#zoom-reset').addEventListener('click', () => setView(1, 0, 0))
+
+// --- Cursor on the table -----------------------------------------------------------
+
+const CURSOR_IDLE_MS = 3000
+
+let showCursor = true
+let cursorPoint = null
+let cursorFrameQueued = false
+let cursorIdleTimer = null
+
+function moveCursor(event) {
+  if (!showCursor || calibrating) return
+  cursorPoint = toImagePoint(event)
+  clearTimeout(cursorIdleTimer)
+  cursorIdleTimer = setTimeout(hideCursor, CURSOR_IDLE_MS)
+  if (cursorFrameQueued) return
+  // At most one update per frame, however fast the pointer reports.
+  cursorFrameQueued = true
+  requestAnimationFrame(() => {
+    cursorFrameQueued = false
+    if (cursorPoint) send({ type: 'cursor', point: cursorPoint })
+  })
+}
+
+function hideCursor() {
+  clearTimeout(cursorIdleTimer)
+  cursorPoint = null
+  send({ type: 'cursor', point: null })
+}
 
 // --- Calibration -------------------------------------------------------------------
 
@@ -118,6 +292,11 @@ function setCalibrating(on) {
   resetCornersButton.hidden = !on
   calibrationHint.hidden = !on
   cornerEditor.setVisible(on)
+  if (on) {
+    hideCursor()
+    // The corner handles are placed on the whole image.
+    setView(1, 0, 0)
+  }
   surface.requestRender()
 }
 
@@ -156,6 +335,78 @@ function updateColorButtons() {
 
 document.querySelector('#colors').append(...colorButtons)
 updateColorButtons()
+
+const widthInput = document.querySelector('#width')
+const opacityInput = document.querySelector('#opacity')
+const widthControl = document.querySelector('#width-control')
+const opacityControl = document.querySelector('#opacity-control')
+
+const toolButtons = Object.entries(TOOLS).map(([name, { label }]) => {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'toggle'
+  button.textContent = label
+  button.dataset.tool = name
+  button.addEventListener('click', () => selectTool(name))
+  return button
+})
+document.querySelector('#tools').append(...toolButtons)
+
+function selectTool(name) {
+  toolName = name
+  toolButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.tool === name)))
+  const { width, opacity, erases } = toolSettings[name]
+  const adjustable = width !== undefined
+  widthControl.hidden = !adjustable
+  opacityControl.hidden = !adjustable || erases
+  if (adjustable) {
+    widthInput.value = width
+    opacityInput.value = opacity
+  }
+  stage.classList.toggle('panning', name === 'pan')
+}
+selectTool(toolName)
+
+const SIZE_PREVIEW_MS = 1200
+let sizePreviewTimer = null
+
+function previewSize() {
+  showSizePreview = true
+  clearTimeout(sizePreviewTimer)
+  sizePreviewTimer = setTimeout(() => {
+    showSizePreview = false
+    surface.requestRender()
+  }, SIZE_PREVIEW_MS)
+  surface.requestRender()
+}
+
+widthInput.addEventListener('input', () => {
+  toolSettings[toolName].width = Number(widthInput.value)
+  previewSize()
+})
+opacityInput.addEventListener('input', () => {
+  toolSettings[toolName].opacity = Number(opacityInput.value)
+  previewSize()
+})
+
+function setupToggle(selector, pressed, onChange) {
+  const button = document.querySelector(selector)
+  button.addEventListener('click', () => {
+    pressed = !pressed
+    button.setAttribute('aria-pressed', String(pressed))
+    onChange(pressed)
+  })
+}
+
+setupToggle('#show-cursor', showCursor, (on) => {
+  showCursor = on
+  if (!on) hideCursor()
+})
+
+setupToggle('#hide-drawings', hideDrawings, (on) => {
+  hideDrawings = on
+  surface.requestRender()
+})
 
 function undo() {
   const last = strokes.at(-1)

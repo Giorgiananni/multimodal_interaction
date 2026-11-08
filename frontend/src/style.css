@@ -91,6 +91,44 @@ body {
   box-shadow: 0 0 0 2px #fff;
 }
 
+.tools {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.toolbar .toggle[aria-pressed='true'] {
+  background: #0a4a6b;
+  border-color: #64d2ff;
+}
+
+.zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.zoom-controls output {
+  min-width: 2.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.slider {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+
+.slider[hidden] {
+  display: none;
+}
+
+.slider input {
+  width: 5rem;
+}
+
 .spacer {
   flex: 1;
 }
@@ -299,6 +337,11 @@ body {
 
 .stage video {
   object-fit: fill;
+  transform-origin: 0 0;
+}
+
+.stage.panning canvas {
+  cursor: grab;
 }
 
 .stage canvas {

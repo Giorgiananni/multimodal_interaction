@@ -8,9 +8,10 @@ import {
   isCorners,
   loadCorners,
   saveCorners,
+  tableWidthInPixels,
 } from './calibration.js'
 import { onMessage, send } from './channel.js'
-import { applyMessage, createSurface, drawStroke } from './strokes.js'
+import { applyMessage, createSurface, drawStroke, hasFadingStrokes, removeFadedStrokes } from './strokes.js'
 
 const area = document.querySelector('#area')
 const canvas = document.querySelector('#ink')
@@ -24,6 +25,8 @@ let projectorCorners = loadCorners(PROJECTOR_CORNERS_KEY)
 // Where the table corners are in the camera image. Set in the remote view.
 let cameraCorners = copyCorners(DEFAULT_CORNERS)
 let calibrating = false
+// Where the remote person is pointing, in camera image coordinates, or null.
+let cursor = null
 
 let cameraToProjector = null
 let tableToProjector = null
@@ -35,7 +38,6 @@ function updateTransforms() {
 updateTransforms()
 
 const surface = createSurface(canvas, (ctx, width, height) => {
-  if (calibrating) drawGrid(ctx, tableToProjector, width, height)
   if (!cameraToProjector) return
 
   // Only draw on the table.
@@ -49,17 +51,31 @@ const surface = createSurface(canvas, (ctx, width, height) => {
     const mapped = applyHomography(cameraToProjector, point)
     return mapped && [mapped[0] * width, mapped[1] * height]
   }
-  const tableWidth = tableWidthInPixels(width, height)
+  const tableWidth = tableWidthInPixels(projectorCorners, width, height)
+  removeFadedStrokes(strokes, Date.now())
   for (const stroke of strokes) drawStroke(ctx, stroke, toPixel, stroke.width * tableWidth)
+  const cursorPosition = cursor && toPixel(cursor)
+  if (cursorPosition) drawCursor(ctx, cursorPosition, tableWidth * CURSOR_RADIUS)
   ctx.restore()
+
+  // Drawn last, so the eraser can't cut into it.
+  if (calibrating) drawGrid(ctx, tableToProjector, width, height)
+  if (hasFadingStrokes(strokes)) surface.requestRender()
 })
 
-// Line width is relative to the table, so lines are equally thick anywhere on it.
-function tableWidthInPixels(width, height) {
-  const [c1, c2, c3, c4] = projectorCorners.map(([x, y]) => [x * width, y * height])
-  const top = Math.hypot(c2[0] - c1[0], c2[1] - c1[1])
-  const bottom = Math.hypot(c3[0] - c4[0], c3[1] - c4[1])
-  return (top + bottom) / 2
+// Radius as a fraction of the table width.
+const CURSOR_RADIUS = 0.012
+
+function drawCursor(ctx, [x, y], radius) {
+  ctx.strokeStyle = '#ffffff'
+  ctx.fillStyle = '#ffffff'
+  ctx.lineWidth = Math.max(2, radius / 4)
+  ctx.beginPath()
+  ctx.arc(x, y, radius, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(x, y, ctx.lineWidth, 0, Math.PI * 2)
+  ctx.fill()
 }
 
 onMessage((msg) => {
@@ -68,6 +84,8 @@ onMessage((msg) => {
     updateTransforms()
   } else if (msg.type === 'calibrate') {
     setCalibrating(msg.on)
+  } else if (msg.type === 'cursor') {
+    cursor = msg.point
   } else {
     applyMessage(strokes, msg)
   }

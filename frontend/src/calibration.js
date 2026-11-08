@@ -100,11 +100,20 @@ export function isCorners(value) {
 
 export const copyCorners = (corners) => corners.map((point) => [...point])
 
+// How wide the table is in a view, in pixels, averaging its two opposite edges.
+// Line widths are relative to this, so a line is the same size in every view.
+export function tableWidthInPixels(corners, width, height) {
+  const [c1, c2, c3, c4] = corners.map(([x, y]) => [x * width, y * height])
+  const top = Math.hypot(c2[0] - c1[0], c2[1] - c1[1])
+  const bottom = Math.hypot(c3[0] - c4[0], c3[1] - c4[1])
+  return (top + bottom) / 2
+}
+
 // --- Drawing the calibration grid --------------------------------------------------
 
 // Draws the outline of the table and a grid inside it. `matrix` maps table space
 // (the corners as a 0–1 square) to 0–1 view coordinates.
-export function drawGrid(ctx, matrix, width, height, { divisions = 4, alpha = 1 } = {}) {
+export function drawGrid(ctx, matrix, width, height, { divisions = 4, alpha = 1, lineScale = 1 } = {}) {
   if (!matrix) return
   const toPixel = (point) => {
     const [x, y] = applyHomography(matrix, point) ?? [0, 0]
@@ -123,7 +132,7 @@ export function drawGrid(ctx, matrix, width, height, { divisions = 4, alpha = 1 
     const t = i / divisions
     const edge = i === 0 || i === divisions
     ctx.strokeStyle = `rgba(255, 255, 255, ${edge ? alpha : alpha * 0.4})`
-    ctx.lineWidth = edge ? 2 : 1
+    ctx.lineWidth = (edge ? 2 : 1) * lineScale
     line([t, 0], [t, 1])
     line([0, t], [1, t])
   }

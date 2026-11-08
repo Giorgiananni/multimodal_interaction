@@ -17,6 +17,25 @@ The dev server uses HTTPS with a self-signed certificate, so the browser shows a
 
 Both windows must be in the same browser, because they talk through a `BroadcastChannel`. The camera only works on `localhost` or `https`.
 
+## Drawing tools
+
+- **Pen** and **Highlighter:** each remembers its own width and opacity.
+- **Fading ink:** each part of the line disappears about 3 seconds after it was drawn, so long lines fade from their start. Good for pointing at something without leaving marks.
+- **Eraser:** a brush that removes only what it passes over. Its size follows the Width slider, and **Undo** brings back what it erased.
+- **Show cursor:** shows where the remote person is pointing on the table. It hides after 3 idle seconds.
+- **Hide drawings:** hides finished lines on the laptop only, so you see just what the camera sees on the table.
+- **Size preview:** the circle under the pointer shows how big the line will be. Moving the Width or Opacity slider also shows it briefly in the middle of the image.
+
+Line width is relative to the table, so a line looks the same size on the laptop as the camera sees it on the table. With an angled camera this is an average: lines look slightly smaller at the far end.
+
+## Zoom
+
+The zoom is digital and only affects the laptop view. The table is unchanged, and lines drawn while zoomed land in the right place.
+
+- Scroll over the image, or use **−** and **+** in the toolbar.
+- Move the view by dragging with the right mouse button, or with the **Move view** tool.
+- **Reset view** goes back to the whole image. Calibrating resets it too.
+
 ## Phone camera
 
 The phone streams its camera to the laptop over Wi-Fi, and the laptop controls it.
