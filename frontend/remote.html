@@ -7,39 +7,82 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body class="remote">
-    <header class="toolbar">
-      <div class="colors" id="colors" aria-label="Pen colour"></div>
-      <div class="tools" id="tools" aria-label="Tool"></div>
-      <label class="slider" id="width-control">Width <input id="width" type="range" min="0.002" max="0.06" step="0.001" /></label>
-      <label class="slider" id="opacity-control">Opacity <input id="opacity" type="range" min="0.1" max="1" step="0.05" /></label>
-      <div class="zoom-controls" aria-label="Zoom">
-        <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
-        <output id="zoom-level">1×</output>
-        <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
-        <button id="zoom-reset" type="button">Reset view</button>
-      </div>
-      <button id="undo" type="button">Undo</button>
-      <button id="clear" type="button">Clear</button>
-      <button id="show-cursor" class="toggle" type="button" aria-pressed="true">Show cursor</button>
-      <button id="hide-drawings" class="toggle" type="button" aria-pressed="false">Hide drawings</button>
-      <button id="calibrate" class="toggle" type="button" aria-pressed="false">Calibrate</button>
-      <button id="auto-calibrate" type="button">Auto calibrate</button>
-      <button id="reset-corners" type="button" hidden>Reset corners</button>
+    <header class="topbar">
+      <h1>Remote view</h1>
       <span class="spacer"></span>
-      <label>Camera <select id="camera"></select></label>
-      <button id="open-projector" type="button">Open projector window</button>
+      <div class="status" aria-label="Status">
+        <button class="status-item" id="status-camera" type="button" data-state="warn"><span class="label">Camera</span></button>
+        <button class="status-item" id="status-projector" type="button" data-state="warn"><span class="label">Projector</span></button>
+        <button class="status-item" id="status-calibration" type="button" data-state="warn"><span class="label">Calibration</span></button>
+      </div>
+      <button class="button" id="setup-toggle" type="button" aria-expanded="false" aria-controls="setup" data-icon="settings"><span class="label">Setup</span></button>
     </header>
+
     <div class="workspace">
-      <main class="stage-area">
-        <div class="stage" id="stage">
-          <video id="video" autoplay muted playsinline></video>
-          <p class="stage-message" id="message">Starting camera…</p>
-          <canvas id="ink"></canvas>
+      <nav class="rail" aria-label="Tools">
+        <div class="rail-group" id="tools"></div>
+        <div class="rail-group">
+          <button class="rail-button" id="undo" type="button" title="Undo (Ctrl+Z)" data-icon="undo-2"><span class="label">Undo</span></button>
+          <button class="rail-button" id="clear" type="button" title="Clear everything (Undo brings it back)" data-icon="trash-2"><span class="label">Clear</span></button>
+        </div>
+      </nav>
+
+      <main class="main">
+        <div class="subbar">
+          <div class="tool-settings">
+            <label class="slider" id="width-control" title="Width ([ and ])">Width <input id="width" type="range" min="0.002" max="0.06" step="0.001" /></label>
+            <label class="slider" id="opacity-control">Opacity <input id="opacity" type="range" min="0.1" max="1" step="0.05" /></label>
+            <div class="colors" id="colors" aria-label="Colour" title="Colour (1–5)"></div>
+          </div>
+          <span class="spacer"></span>
+          <div class="view-controls">
+            <button class="switch" id="hide-drawings" type="button" aria-pressed="false" title="Hide finished lines on this screen only" data-icon="eye-off"><span class="label">Hide drawings</span></button>
+            <button class="switch" id="show-cursor" type="button" aria-pressed="true" title="Show where you point on the table" data-icon="mouse-pointer-2"><span class="label">Show cursor</span></button>
+            <div class="zoom-controls" aria-label="Zoom">
+              <button class="icon-button" id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out" data-icon="zoom-out"></button>
+              <output id="zoom-level">1×</output>
+              <button class="icon-button" id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (or scroll)" data-icon="zoom-in"></button>
+              <button class="button" id="zoom-reset" type="button" title="Show the whole image" data-icon="maximize"><span class="label">Fit</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="stage-area">
+          <div class="stage" id="stage">
+            <div class="image-frame" id="image-frame"><video id="video" autoplay muted playsinline></video></div>
+            <p class="stage-message" id="message">Starting camera…</p>
+            <canvas id="ink"></canvas>
+            <div class="image-frame handles-frame" id="handles-frame"></div>
+          </div>
+          <p class="stage-hint" id="calibration-hint" role="status" hidden></p>
         </div>
       </main>
-      <aside class="phone-panel" id="phone-panel" hidden></aside>
+
+      <aside class="setup" id="setup" aria-label="Setup" hidden>
+        <div class="setup-header">
+          <h2>Setup</h2>
+          <button class="icon-button" id="setup-close" type="button" aria-label="Close setup" title="Close (Esc)" data-icon="x"></button>
+        </div>
+        <section class="setup-step">
+          <h3>1. Camera</h3>
+          <select id="camera" aria-label="Camera"></select>
+          <div class="phone-panel" id="phone-panel" hidden></div>
+        </section>
+        <section class="setup-step">
+          <h3>2. Projector</h3>
+          <p class="setup-note">Drag the window to the projector screen and press F for full screen.</p>
+          <button class="button" id="open-projector" type="button" data-icon="projector"><span class="label">Open projector window</span></button>
+        </section>
+        <section class="setup-step">
+          <h3>3. Calibration</h3>
+          <p class="setup-note">Run it again whenever the projector, camera or table moves.</p>
+          <div class="setup-buttons">
+            <button class="button" id="auto-calibrate" type="button" data-icon="wand-sparkles"><span class="label">Auto calibrate</span></button>
+            <button class="button toggle" id="calibrate" type="button" aria-pressed="false" data-icon="scan"><span class="label">Adjust by hand</span></button>
+            <button class="button" id="reset-corners" type="button" hidden><span class="label">Reset corners</span></button>
+          </div>
+        </section>
+      </aside>
     </div>
-    <p class="calibration-hint" id="calibration-hint" hidden></p>
     <script type="module" src="/src/remote.js"></script>
   </body>
 </html>

@@ -11,6 +11,7 @@ import {
   tableWidthInPixels,
 } from './calibration.js'
 import { onMessage, send } from './channel.js'
+import { fillIcons, icon } from './icons.js'
 import { createPhonePanel } from './phone-panel.js'
 import { connectPhone } from './phone-viewer.js'
 import {
@@ -32,14 +33,18 @@ const calibrateButton = document.querySelector('#calibrate')
 const resetCornersButton = document.querySelector('#reset-corners')
 const calibrationHint = document.querySelector('#calibration-hint')
 
+fillIcons()
+
 const strokes = []
 let color = COLORS[0].value
 let toolName = 'pen'
 // Each tool remembers its own width and opacity.
 const toolSettings = structuredClone(TOOLS)
 let hideDrawings = false
-// The visible part of the camera image: its top-left corner (0–1) and how far it's zoomed in.
-const view = { zoom: 1, x: 0, y: 0 }
+// How far the remote view is zoomed in (1 = the whole image fits), and which point of the
+// image (0–1) is in the middle of the stage.
+const view = { zoom: 1, cx: 0.5, cy: 0.5 }
+let imageAspect = 16 / 9
 // Where the pointer is over the image, for the size preview.
 let brushPoint = null
 let showSizePreview = false
@@ -55,16 +60,38 @@ let auto = null
 // corners can follow the camera's corners.
 let measuredMatrix = null
 
+// Where the image sits in the stage, in CSS pixels. Along each side the image is centred
+// while it's smaller than the stage, and fills the stage once it's bigger.
+function imageRect() {
+  const stageWidth = stage.clientWidth
+  const stageHeight = stage.clientHeight
+  const width = Math.min(stageWidth, stageHeight * imageAspect) * view.zoom
+  const height = width / imageAspect
+  const place = (space, size, center) =>
+    size <= space ? (space - size) / 2 : Math.min(0, Math.max(space - size, space / 2 - center * size))
+  return {
+    left: place(stageWidth, width, view.cx),
+    top: place(stageHeight, height, view.cy),
+    width,
+    height,
+    stageWidth,
+    stageHeight,
+  }
+}
+
 const surface = createSurface(canvas, (ctx, width, height) => {
-  const toPixel = ([x, y]) => [x * width, y * height]
-  const tableWidth = tableWidthInPixels(cameraCorners, width, height)
+  const image = imageRect()
+  const toPixel = ([x, y]) => [x * image.width, y * image.height]
+  const tableWidth = tableWidthInPixels(cameraCorners, image.width, image.height)
   removeFadedStrokes(strokes, Date.now())
 
   ctx.save()
-  ctx.scale(view.zoom, view.zoom)
-  ctx.translate(-view.x * width, -view.y * height)
+  ctx.translate(image.left, image.top)
+  ctx.beginPath()
+  ctx.rect(0, 0, image.width, image.height)
+  ctx.clip()
   if (auto) {
-    for (const point of auto.points ?? []) outlineCircle(ctx, toPixel(point), CLICKED_CORNER_RADIUS / view.zoom, 1 / view.zoom)
+    for (const point of auto.points ?? []) outlineCircle(ctx, toPixel(point), CLICKED_CORNER_RADIUS, 1)
   } else {
     for (const stroke of strokes) {
       // With drawings hidden, the camera shows the projected result. The stroke
@@ -75,24 +102,23 @@ const surface = createSurface(canvas, (ctx, width, height) => {
     // Outline of the table, with a grid while calibrating.
     const tableToView = homography(DEFAULT_CORNERS, cameraCorners)
     const grid = calibrating ? {} : { divisions: 1, alpha: 0.35 }
-    drawGrid(ctx, tableToView, width, height, { ...grid, lineScale: 1 / view.zoom })
-    drawBrushPreview(ctx, width, height, tableWidth)
+    drawGrid(ctx, tableToView, image.width, image.height, grid)
+    drawBrushPreview(ctx, toPixel, tableWidth)
   }
   ctx.restore()
 
-  // While a slider moves the pointer is on the toolbar, so show the size in the middle.
+  // While a slider is being adjusted the pointer is on the toolbar, so show the size in the middle.
   const { width: size } = toolSettings[toolName]
   if (showSizePreview && size !== undefined) {
-    drawFootprint(ctx, [width / 2, height / 2], (size * tableWidth * view.zoom) / 2, 1)
+    drawFootprint(ctx, [width / 2, height / 2], (size * tableWidth) / 2, 1)
   }
   if (hasFadingStrokes(strokes)) surface.requestRender()
 })
 
 // The pen's footprint under the pointer, at the size it will have on the table.
-function drawBrushPreview(ctx, width, height, tableWidth) {
+function drawBrushPreview(ctx, toPixel, tableWidth) {
   if (!brushPoint || calibrating || active || toolName === 'pan') return
-  const center = [brushPoint[0] * width, brushPoint[1] * height]
-  drawFootprint(ctx, center, (toolSettings[toolName].width * tableWidth) / 2, 1 / view.zoom)
+  drawFootprint(ctx, toPixel(brushPoint), (toolSettings[toolName].width * tableWidth) / 2, 1)
 }
 
 // A filled dot for tools that draw, an empty ring for the eraser.
@@ -143,22 +169,78 @@ function announceCalibrating() {
 }
 
 onMessage((msg) => {
-  if (msg.type === 'hello') sendEverything()
+  if (msg.type === 'hello') {
+    setStatus(projectorStatus, 'ok', 'Projector open')
+    sendEverything()
+  }
+  if (msg.type === 'bye') setStatus(projectorStatus, 'warn', 'Projector closed')
   if (msg.type === 'calibrate') setCalibrating(msg.on)
 })
+
+// --- Status ------------------------------------------------------------------------
+
+const cameraStatus = document.querySelector('#status-camera')
+const projectorStatus = document.querySelector('#status-projector')
+const calibrationStatus = document.querySelector('#status-calibration')
+const STATUS_ICONS = { ok: 'circle-check', warn: 'triangle-alert', busy: 'circle-dashed' }
+
+function setStatus(element, state, text) {
+  element.dataset.state = state
+  element.innerHTML = `${icon(STATUS_ICONS[state])}<span class="label"></span>`
+  element.querySelector('.label').textContent = text
+}
+
+const isCalibrated = () => cameraCorners.some((point, i) => point.some((value, k) => value !== DEFAULT_CORNERS[i][k]))
+
+function updateCalibrationStatus() {
+  if (calibrating || auto) setStatus(calibrationStatus, 'busy', 'Calibrating')
+  else if (isCalibrated()) setStatus(calibrationStatus, 'ok', 'Calibrated')
+  else setStatus(calibrationStatus, 'warn', 'Not calibrated')
+}
+
+setStatus(cameraStatus, 'busy', 'Starting camera')
+setStatus(projectorStatus, 'warn', 'Projector closed')
+for (const element of [cameraStatus, projectorStatus, calibrationStatus]) {
+  element.addEventListener('click', () => setSetupOpen(true))
+}
+
+// --- Setup panel -------------------------------------------------------------------
+
+const setupPanel = document.querySelector('#setup')
+const setupToggle = document.querySelector('#setup-toggle')
+
+function setSetupOpen(open) {
+  setupPanel.hidden = !open
+  setupToggle.setAttribute('aria-expanded', String(open))
+}
+
+setupToggle.addEventListener('click', () => setSetupOpen(setupPanel.hidden))
+document.querySelector('#setup-close').addEventListener('click', () => setSetupOpen(false))
+
+updateCalibrationStatus()
+// Start with setup open until the table has been calibrated.
+setSetupOpen(!isCalibrated())
+
 // After a reload the drawing is empty, so clear any open projector too.
 sendEverything()
+// An open projector window answers with 'hello'.
+send({ type: 'ping' })
 
 // --- Drawing -----------------------------------------------------------------------
 
 // What the pointer is doing: { pointerId, id } drawing a stroke, or { pointerId, panning, ... } moving the view.
 let active = null
 
-function toImagePoint(event) {
+// The pointer's position on the stage, in CSS pixels.
+function stagePoint(event) {
   const rect = canvas.getBoundingClientRect()
-  const x = clamp(view.x + (event.clientX - rect.left) / rect.width / view.zoom)
-  const y = clamp(view.y + (event.clientY - rect.top) / rect.height / view.zoom)
-  return [round(x), round(y)]
+  return [event.clientX - rect.left, event.clientY - rect.top]
+}
+
+function toImagePoint(event) {
+  const image = imageRect()
+  const [x, y] = stagePoint(event)
+  return [round(clamp((x - image.left) / image.width)), round(clamp((y - image.top) / image.height))]
 }
 
 const clamp = (value) => Math.min(1, Math.max(0, value))
@@ -170,12 +252,13 @@ canvas.addEventListener('pointerdown', (event) => {
     return
   }
   if (active || calibrating || auto?.phase === 'measuring') return
-  const wantsPan = toolName === 'pan' || event.button === 1 || event.button === 2
+  const wantsPan = toolName === 'pan' || spaceHeld || event.button === 1 || event.button === 2
   if (!wantsPan && event.pointerType === 'mouse' && event.button !== 0) return
   canvas.setPointerCapture(event.pointerId)
 
   if (wantsPan) {
-    active = { pointerId: event.pointerId, panning: true, clientX: event.clientX, clientY: event.clientY, x: view.x, y: view.y }
+    const { left, top } = imageRect()
+    active = { pointerId: event.pointerId, panning: true, clientX: event.clientX, clientY: event.clientY, left, top }
     return
   }
 
@@ -192,10 +275,10 @@ canvas.addEventListener('pointermove', (event) => {
   if (!active || event.pointerId !== active.pointerId) return
 
   if (active.panning) {
-    const rect = canvas.getBoundingClientRect()
-    const x = active.x - (event.clientX - active.clientX) / rect.width / view.zoom
-    const y = active.y - (event.clientY - active.clientY) / rect.height / view.zoom
-    setView(view.zoom, x, y)
+    // The image follows the pointer.
+    const left = active.left + event.clientX - active.clientX
+    const top = active.top + event.clientY - active.clientY
+    setViewByPosition(view.zoom, left, top)
     return
   }
 
@@ -229,41 +312,68 @@ const MAX_ZOOM = 6
 const ZOOM_STEP = 1.5
 const zoomLevel = document.querySelector('#zoom-level')
 
+const imageFrames = [document.querySelector('#image-frame'), document.querySelector('#handles-frame')]
+
 // Only the remote view zooms. The drawings on the table stay where they are.
-function setView(zoom, x, y) {
+function setView(zoom, cx, cy) {
   view.zoom = Math.min(MAX_ZOOM, Math.max(1, zoom))
-  const largest = 1 - 1 / view.zoom
-  view.x = Math.min(largest, Math.max(0, x))
-  view.y = Math.min(largest, Math.max(0, y))
-  video.style.transform = view.zoom > 1 ? `scale(${view.zoom}) translate(${-view.x * 100}%, ${-view.y * 100}%)` : ''
+  view.cx = cx
+  view.cy = cy
+  // Store the centre the image actually ended up at, so panning past an edge doesn't build up.
+  const image = imageRect()
+  if (image.width > 0) {
+    view.cx = (image.stageWidth / 2 - image.left) / image.width
+    view.cy = (image.stageHeight / 2 - image.top) / image.height
+  }
+  for (const frame of imageFrames) {
+    frame.style.left = `${image.left}px`
+    frame.style.top = `${image.top}px`
+    frame.style.width = `${image.width}px`
+    frame.style.height = `${image.height}px`
+  }
   zoomLevel.textContent = `${Math.round(view.zoom * 10) / 10}×`
   surface.requestRender()
 }
 
-// Zooms while keeping one spot of the view in place (0–1 across the visible area).
-function zoomAround(zoom, anchorX, anchorY) {
+// The same, but saying where the image's top-left corner should be on the stage.
+function setViewByPosition(zoom, left, top) {
+  const stageWidth = stage.clientWidth
+  const stageHeight = stage.clientHeight
+  const width = Math.min(stageWidth, stageHeight * imageAspect) * Math.min(MAX_ZOOM, Math.max(1, zoom))
+  setView(zoom, (stageWidth / 2 - left) / width, (stageHeight / 2 - top) / (width / imageAspect))
+}
+
+const resetView = () => setView(1, 0.5, 0.5)
+
+// Zooms while keeping the spot under (x, y) on the stage in place.
+function zoomAround(zoom, x, y) {
   if (calibrating) return
+  const image = imageRect()
+  const imageX = (x - image.left) / image.width
+  const imageY = (y - image.top) / image.height
   const clamped = Math.min(MAX_ZOOM, Math.max(1, zoom))
-  const imageX = view.x + anchorX / view.zoom
-  const imageY = view.y + anchorY / view.zoom
-  setView(clamped, imageX - anchorX / clamped, imageY - anchorY / clamped)
+  const width = (image.width / view.zoom) * clamped
+  setViewByPosition(clamped, x - imageX * width, y - (imageY * width) / imageAspect)
 }
 
 canvas.addEventListener(
   'wheel',
   (event) => {
     event.preventDefault()
-    const rect = canvas.getBoundingClientRect()
     const factor = Math.exp(-event.deltaY * 0.0015)
-    zoomAround(view.zoom * factor, (event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height)
+    zoomAround(view.zoom * factor, ...stagePoint(event))
     brushPoint = toImagePoint(event)
   },
   { passive: false },
 )
 
-document.querySelector('#zoom-in').addEventListener('click', () => zoomAround(view.zoom * ZOOM_STEP, 0.5, 0.5))
-document.querySelector('#zoom-out').addEventListener('click', () => zoomAround(view.zoom / ZOOM_STEP, 0.5, 0.5))
-document.querySelector('#zoom-reset').addEventListener('click', () => setView(1, 0, 0))
+const zoomAroundCentre = (factor) => zoomAround(view.zoom * factor, stage.clientWidth / 2, stage.clientHeight / 2)
+document.querySelector('#zoom-in').addEventListener('click', () => zoomAroundCentre(ZOOM_STEP))
+document.querySelector('#zoom-out').addEventListener('click', () => zoomAroundCentre(1 / ZOOM_STEP))
+document.querySelector('#zoom-reset').addEventListener('click', resetView)
+
+// Keep the image placed when the window or the setup panel changes the stage size.
+new ResizeObserver(() => setView(view.zoom, view.cx, view.cy)).observe(stage)
 
 // --- Cursor on the table -----------------------------------------------------------
 
@@ -296,7 +406,7 @@ function hideCursor() {
 
 // --- Calibration -------------------------------------------------------------------
 
-const cornerEditor = createCornerEditor(stage, {
+const cornerEditor = createCornerEditor(document.querySelector('#handles-frame'), {
   onChange(corners) {
     // Send while dragging, so the lines on the table move live.
     setCameraCorners(corners)
@@ -313,6 +423,7 @@ function setCameraCorners(corners) {
   // With a measured mapping, the projector's corners are simply where these land.
   const projected = measuredMatrix && corners.map((point) => applyHomography(measuredMatrix, point))
   if (projected?.every(Boolean)) send({ type: 'projector-corners', corners: projected })
+  updateCalibrationStatus()
   surface.requestRender()
 }
 
@@ -321,7 +432,7 @@ const HINT_MANUAL =
   'here onto the same table corners: the projected numbers show which is which.'
 const HINT_FINE_TUNE =
   'Check on the table that the projected grid lines up with the table. Drag a corner here if it needs ' +
-  'adjusting, then click Calibrate to finish.'
+  'adjusting, then click Done.'
 
 function showCalibrationHint(text) {
   calibrationHint.hidden = !text
@@ -332,14 +443,16 @@ function setCalibrating(on) {
   calibrating = on
   if (!on) measuredMatrix = null
   calibrateButton.setAttribute('aria-pressed', String(on))
+  calibrateButton.querySelector('.label').textContent = on ? 'Done' : 'Adjust by hand'
   resetCornersButton.hidden = !on || measuredMatrix !== null
   showCalibrationHint(on ? (measuredMatrix ? HINT_FINE_TUNE : HINT_MANUAL) : null)
   cornerEditor.setVisible(on)
   if (on) {
     hideCursor()
     // The corner handles are placed on the whole image.
-    setView(1, 0, 0)
+    resetView()
   }
+  updateCalibrationStatus()
   surface.requestRender()
 }
 
@@ -368,7 +481,8 @@ const MIN_CORNER_DISTANCE = 0.02
 
 function setAuto(state) {
   auto = state
-  autoButton.textContent = state ? 'Cancel' : 'Auto calibrate'
+  autoButton.querySelector('.label').textContent = state ? 'Cancel' : 'Auto calibrate'
+  updateCalibrationStatus()
   surface.requestRender()
 }
 
@@ -384,7 +498,7 @@ async function startAuto() {
   setCalibrating(false)
   announceCalibrating()
   hideCursor()
-  setView(1, 0, 0)
+  resetView()
   const controller = new AbortController()
   setAuto({ phase: 'measuring', controller })
   showCalibrationHint('Keep the table clear and the camera still…')
@@ -484,11 +598,18 @@ const opacityInput = document.querySelector('#opacity')
 const widthControl = document.querySelector('#width-control')
 const opacityControl = document.querySelector('#opacity-control')
 
+const colorsControl = document.querySelector('#colors')
+
+const TOOL_ICONS = { pen: 'pencil', highlighter: 'highlighter', fading: 'hourglass', eraser: 'eraser', pan: 'hand' }
+const TOOL_KEYS = { pen: 'P', highlighter: 'H', fading: 'F', eraser: 'E', pan: 'M' }
+
 const toolButtons = Object.entries(TOOLS).map(([name, { label }]) => {
   const button = document.createElement('button')
   button.type = 'button'
-  button.className = 'toggle'
-  button.textContent = label
+  button.className = 'rail-button'
+  button.title = `${label} (${TOOL_KEYS[name]})`
+  button.innerHTML = `${icon(TOOL_ICONS[name])}<span class="label"></span>`
+  button.querySelector('.label').textContent = label
   button.dataset.tool = name
   button.addEventListener('click', () => selectTool(name))
   return button
@@ -500,6 +621,7 @@ function selectTool(name) {
   toolButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.tool === name)))
   const { width, opacity, erases } = toolSettings[name]
   const adjustable = width !== undefined
+  colorsControl.hidden = !adjustable || erases
   widthControl.hidden = !adjustable
   opacityControl.hidden = !adjustable || erases
   if (adjustable) {
@@ -510,29 +632,68 @@ function selectTool(name) {
 }
 selectTool(toolName)
 
-const SIZE_PREVIEW_MS = 1200
-let sizePreviewTimer = null
+// The size preview in the middle of the image shows while the pointer is over the Width or
+// Opacity setting or dragging one, and briefly after a change from the keyboard.
+const SIZE_FLASH_MS = 600
+let previewHover = false
+let previewDragging = false
+let previewFlash = null
 
-function previewSize() {
-  showSizePreview = true
-  clearTimeout(sizePreviewTimer)
-  sizePreviewTimer = setTimeout(() => {
-    showSizePreview = false
-    surface.requestRender()
-  }, SIZE_PREVIEW_MS)
+function updateSizePreview() {
+  showSizePreview = previewHover || previewDragging || previewFlash !== null
   surface.requestRender()
 }
+
+function previewSize() {
+  clearTimeout(previewFlash)
+  previewFlash = setTimeout(() => {
+    previewFlash = null
+    updateSizePreview()
+  }, SIZE_FLASH_MS)
+  updateSizePreview()
+}
+
+for (const control of [widthControl, opacityControl]) {
+  control.addEventListener('pointerenter', () => {
+    previewHover = true
+    updateSizePreview()
+  })
+  control.addEventListener('pointerleave', () => {
+    previewHover = false
+    updateSizePreview()
+  })
+  control.querySelector('input').addEventListener('pointerdown', () => {
+    previewDragging = true
+    updateSizePreview()
+  })
+}
+window.addEventListener('pointerup', () => {
+  if (!previewDragging) return
+  previewDragging = false
+  updateSizePreview()
+})
 
 widthInput.addEventListener('input', () => {
   toolSettings[toolName].width = Number(widthInput.value)
   previewSize()
 })
+
+// [ and ] make the line thinner or thicker.
+function stepWidth(factor) {
+  if (toolSettings[toolName].width === undefined) return
+  const min = Number(widthInput.min)
+  const max = Number(widthInput.max)
+  const width = Math.min(max, Math.max(min, toolSettings[toolName].width * factor))
+  toolSettings[toolName].width = Math.round(width * 1000) / 1000
+  widthInput.value = toolSettings[toolName].width
+  previewSize()
+}
 opacityInput.addEventListener('input', () => {
   toolSettings[toolName].opacity = Number(opacityInput.value)
   previewSize()
 })
 
-function setupToggle(selector, pressed, onChange) {
+function bindToggle(selector, pressed, onChange) {
   const button = document.querySelector(selector)
   button.addEventListener('click', () => {
     pressed = !pressed
@@ -541,28 +702,74 @@ function setupToggle(selector, pressed, onChange) {
   })
 }
 
-setupToggle('#show-cursor', showCursor, (on) => {
+bindToggle('#show-cursor', showCursor, (on) => {
   showCursor = on
   if (!on) hideCursor()
 })
 
-setupToggle('#hide-drawings', hideDrawings, (on) => {
+bindToggle('#hide-drawings', hideDrawings, (on) => {
   hideDrawings = on
   surface.requestRender()
 })
 
+// What each Clear removed, so Undo can bring it back once the newer lines are undone.
+const clearedDrawings = []
+
 function undo() {
   const last = strokes.at(-1)
   if (last) dispatch({ type: 'remove', id: last.id })
+  else if (clearedDrawings.length) dispatch({ type: 'state', strokes: clearedDrawings.pop() })
+}
+
+function clearDrawing() {
+  if (!strokes.length) return
+  clearedDrawings.push([...strokes])
+  dispatch({ type: 'clear' })
 }
 
 document.querySelector('#undo').addEventListener('click', undo)
-document.querySelector('#clear').addEventListener('click', () => dispatch({ type: 'clear' }))
+document.querySelector('#clear').addEventListener('click', clearDrawing)
+
+// --- Keyboard shortcuts ------------------------------------------------------------
+
+// Holding Space moves the view while dragging, whatever the tool.
+let spaceHeld = false
+
+const isTyping = (target) => target.matches?.('select, textarea, input:not([type=range]):not([type=checkbox])')
+
 window.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
     event.preventDefault()
     undo()
+    return
   }
+  if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
+
+  if (event.key === 'Escape') {
+    if (auto) stopAuto()
+    else setSetupOpen(false)
+    return
+  }
+  if (event.key === ' ') {
+    // Also stops Space from pressing the focused button.
+    event.preventDefault()
+    spaceHeld = true
+    stage.classList.add('panning')
+    return
+  }
+  const tool = Object.keys(TOOL_KEYS).find((name) => TOOL_KEYS[name].toLowerCase() === event.key.toLowerCase())
+  if (tool) selectTool(tool)
+  const colorIndex = Number(event.key) - 1
+  if (colorButtons[colorIndex]) colorButtons[colorIndex].click()
+  if (event.key === '[') stepWidth(0.8)
+  if (event.key === ']') stepWidth(1.25)
+})
+
+window.addEventListener('keyup', (event) => {
+  if (event.key !== ' ' || !spaceHeld) return
+  event.preventDefault()
+  spaceHeld = false
+  stage.classList.toggle('panning', toolName === 'pan')
 })
 
 document.querySelector('#open-projector').addEventListener('click', () => {
@@ -612,6 +819,7 @@ async function startCamera(deviceId) {
     }
     video.srcObject = stream
     message.hidden = true
+    setStatus(cameraStatus, 'ok', 'Camera on')
     const activeId = stream.getVideoTracks()[0].getSettings().deviceId
     saveCameraId(activeId)
     await listCameras(activeId)
@@ -619,7 +827,8 @@ async function startCamera(deviceId) {
     if (version !== sourceVersion) return
     // The saved camera may be unplugged: fall back to the default one.
     if (deviceId) return startCamera()
-    showMessage(`No camera (${error.name}). You can still draw, or select the phone camera.`)
+    showMessage(`No camera (${error.name}). You can still draw, or select the phone camera in Setup.`)
+    setStatus(cameraStatus, 'warn', 'No camera')
     await listCameras('')
   }
 }
@@ -629,6 +838,7 @@ function startPhone() {
   saveCameraId(PHONE)
   listCameras(PHONE)
   showMessage('Waiting for the phone…')
+  setStatus(cameraStatus, 'warn', 'Waiting for phone')
   phonePanel.setConnected(false)
   phonePanel.setVisible(true)
   phone = connectPhone({
@@ -636,8 +846,13 @@ function startPhone() {
     onStats: phonePanel.showStats,
     onStream(stream) {
       video.srcObject = stream
-      if (stream) message.hidden = true
-      else showMessage('Waiting for the phone…')
+      if (stream) {
+        message.hidden = true
+        setStatus(cameraStatus, 'ok', 'Phone camera')
+      } else {
+        showMessage('Waiting for the phone…')
+        setStatus(cameraStatus, 'warn', 'Waiting for phone')
+      }
     },
     onPeer: phonePanel.setConnected,
     onStatus: phonePanel.update,
@@ -662,10 +877,11 @@ async function listCameras(selectedId) {
   cameraSelect.replaceChildren(...options)
 }
 
-// Match the stage to the camera's aspect ratio, so 0–1 coordinates cover exactly the image.
+// Fit the image frame to the camera's aspect ratio, so 0–1 coordinates cover exactly the image.
 function updateAspect() {
   if (video.videoWidth && video.videoHeight) {
-    stage.style.setProperty('--aspect', String(video.videoWidth / video.videoHeight))
+    imageAspect = video.videoWidth / video.videoHeight
+    setView(view.zoom, view.cx, view.cy)
   }
 }
 
@@ -693,4 +909,5 @@ if (navigator.mediaDevices?.getUserMedia) {
   startSource(loadCameraId())
 } else {
   message.textContent = 'Camera needs localhost or https. You can still draw.'
+  setStatus(cameraStatus, 'warn', 'No camera')
 }

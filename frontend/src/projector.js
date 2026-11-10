@@ -100,6 +100,8 @@ onMessage((msg) => {
     if (isCorners(msg.corners)) setProjectorCorners(msg.corners)
   } else if (msg.type === 'calibrate') {
     setCalibrating(msg.on, msg.locked)
+  } else if (msg.type === 'ping') {
+    send({ type: 'hello' })
   } else if (msg.type === 'cursor') {
     cursor = msg.point
   } else if (msg.type === 'dots') {
@@ -115,6 +117,8 @@ onMessage((msg) => {
 
 // Ask the remote view for the current drawing and camera corners.
 send({ type: 'hello' })
+// Lets the remote view show that the projector window is closed.
+window.addEventListener('pagehide', () => send({ type: 'bye' }))
 
 // --- Calibration -------------------------------------------------------------------
 

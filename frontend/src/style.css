@@ -1,6 +1,18 @@
 :root {
   color-scheme: dark;
   font-family: system-ui, sans-serif;
+  --bg: #111;
+  --panel: #1c1c1e;
+  --raised: #2c2c2e;
+  --raised-hover: #3a3a3c;
+  --line: #3a3a3c;
+  --text: #f2f2f7;
+  --muted: #a1a1a6;
+  --accent: #64d2ff;
+  --accent-bg: #0a3d58;
+  --ok: #63d483;
+  --warn: #ffc95c;
+  --danger: #ff9f96;
 }
 
 * {
@@ -14,8 +26,22 @@ body {
 }
 
 body {
-  background: #111;
-  color: #eee;
+  background: var(--bg);
+  color: var(--text);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+
+.spacer {
+  flex: 1;
 }
 
 /* Start page */
@@ -28,109 +54,105 @@ body {
 }
 
 .home a {
-  color: #64d2ff;
+  color: var(--accent);
 }
 
-/* Remote view */
+/* Remote view: top bar, tool rail on the left, image in the middle, setup on the right. */
 
 .remote {
   display: flex;
   flex-direction: column;
+  font-size: 0.9rem;
 }
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  background: #1c1c1e;
-  border-bottom: 1px solid #333;
-}
-
-.toolbar button,
-.toolbar select {
+.remote button,
+.remote select {
   font: inherit;
   color: inherit;
-  background: #2c2c2e;
-  border: 1px solid #444;
-  border-radius: 6px;
-  padding: 0.35rem 0.7rem;
-  cursor: pointer;
 }
 
-.toolbar button:hover {
-  background: #3a3a3c;
-}
-
-.toolbar :focus-visible {
-  outline: 2px solid #64d2ff;
+.remote :focus-visible {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.colors {
-  display: flex;
+.button,
+.icon-button,
+.remote select {
+  display: inline-flex;
+  align-items: center;
   gap: 0.4rem;
+  min-height: 2.1rem;
+  padding: 0.3rem 0.7rem;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  cursor: pointer;
 }
 
-.toolbar .color {
-  width: 1.9rem;
-  height: 1.9rem;
+.icon-button {
+  justify-content: center;
+  width: 2.1rem;
   padding: 0;
-  border-radius: 50%;
-  border: 3px solid #1c1c1e;
-  background: var(--c);
-  box-shadow: 0 0 0 1px #555;
 }
 
-.toolbar .color:hover {
-  background: var(--c);
+.button:hover,
+.icon-button:hover {
+  background: var(--raised-hover);
 }
 
-.toolbar .color[aria-pressed='true'] {
-  box-shadow: 0 0 0 2px #fff;
+.button.toggle[aria-pressed='true'],
+.button[aria-expanded='true'] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
 }
 
-.tools {
-  display: flex;
-  gap: 0.25rem;
-}
-
-.toolbar .toggle[aria-pressed='true'] {
-  background: #0a4a6b;
-  border-color: #64d2ff;
-}
-
-.zoom-controls {
+.topbar {
   display: flex;
   align-items: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.status {
+  display: flex;
   gap: 0.25rem;
 }
 
-.zoom-controls output {
-  min-width: 2.5rem;
-  text-align: center;
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.slider {
-  display: flex;
+.status-item {
+  display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  padding: 0.3rem 0.55rem;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
   font-size: 0.85rem;
 }
 
-.slider[hidden] {
-  display: none;
+.status-item:hover {
+  background: var(--raised);
 }
 
-.slider input {
-  width: 5rem;
+.status-item[data-state='ok'] {
+  color: var(--ok);
 }
 
-.spacer {
-  flex: 1;
+.status-item[data-state='warn'] {
+  color: var(--warn);
+}
+
+.status-item[data-state='busy'] {
+  color: var(--accent);
 }
 
 .workspace {
@@ -139,25 +161,308 @@ body {
   display: flex;
 }
 
-/* Phone camera controls */
+/* Tool rail */
 
-.phone-panel {
+.rail {
   flex: none;
-  width: 19rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 5.5rem;
+  padding: 0.5rem 0.4rem;
+  overflow-y: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+
+.rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.rail-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.45rem 0.2rem;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+}
+
+.rail-button .icon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.rail-button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.rail-button[aria-pressed='true'] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* Settings for the current tool, and the view controls */
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+
+.subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.tool-settings,
+.view-controls,
+.zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tool-settings {
+  gap: 1rem;
+}
+
+/* Hidden settings keep their space, so nothing shifts when the tool changes. */
+.tool-settings > [hidden] {
+  display: flex !important;
+  visibility: hidden;
+}
+
+.colors {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.color {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 3px solid var(--bg);
+  background: var(--c);
+  box-shadow: 0 0 0 1px #555;
+  cursor: pointer;
+}
+
+.color[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.slider {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.slider input {
+  width: 6rem;
+}
+
+.view-controls {
+  gap: 0.75rem;
+}
+
+.zoom-controls output {
+  min-width: 2.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* On/off settings get a small switch, so they don't look like a selected tool. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.4rem;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.switch:hover {
+  background: var(--raised);
+}
+
+.switch::after {
+  content: '';
+  width: 1.8rem;
+  height: 1rem;
+  border-radius: 1rem;
+  background: radial-gradient(circle at 0.5rem 50%, #fff 0.32rem, transparent 0.36rem) #48484a;
+}
+
+.switch[aria-pressed='true'] {
+  color: var(--text);
+}
+
+.switch[aria-pressed='true']::after {
+  background: radial-gradient(circle at 1.3rem 50%, #fff 0.32rem, transparent 0.36rem) #0a84ff;
+}
+
+.stage-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The stage fills the space. The image sits in it at the current zoom: whole at 1×,
+   and once zoomed in it spreads into the space beside it. */
+.stage {
+  position: absolute;
+  inset: 0;
+  background: #161616;
+  overflow: hidden;
+}
+
+.image-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.stage video,
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stage video {
+  object-fit: fill;
+}
+
+/* The calibration corners sit over the drawing, matched to the image. */
+.handles-frame {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.handles-frame .corner-handle {
+  pointer-events: auto;
+}
+
+.stage canvas {
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.stage.panning canvas {
+  cursor: grab;
+}
+
+.stage-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* Hints float over the image, so it never changes size. */
+.stage-hint {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 2;
+  width: max-content;
+  max-width: min(38rem, calc(100% - 8rem));
+  margin: 0;
+  padding: 0.5rem 0.8rem;
+  background: rgb(28 28 30 / 0.92);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+/* Setup panel */
+
+.setup {
+  flex: none;
+  width: 20rem;
   padding: 0.75rem;
   overflow-y: auto;
-  background: #1c1c1e;
-  border-left: 1px solid #333;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+.setup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.setup h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.setup-step {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.setup-step h3 {
+  margin: 0;
   font-size: 0.9rem;
 }
 
-.phone-panel[hidden] {
-  display: none;
+.setup-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
+.setup-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.setup select {
+  width: 100%;
+}
+
+/* Phone camera controls, inside the setup panel */
+
 .phone-panel h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
+  margin: 0.5rem 0;
+  font-size: 0.9rem;
 }
 
 .phone-state {
@@ -170,11 +475,7 @@ body {
   list-style: none;
   font-family: ui-monospace, monospace;
   overflow-wrap: anywhere;
-  color: #64d2ff;
-}
-
-.phone-urls[hidden] {
-  display: none;
+  color: var(--accent);
 }
 
 .phone-row {
@@ -183,10 +484,6 @@ body {
   align-items: center;
   gap: 0.25rem 0.5rem;
   margin-bottom: 0.65rem;
-}
-
-.phone-row[hidden] {
-  display: none;
 }
 
 .phone-row select,
@@ -199,31 +496,20 @@ body {
 .phone-row output {
   grid-column: 2;
   grid-row: 1;
-  color: #999;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
-.phone-panel select,
 .phone-panel button {
-  font: inherit;
-  color: inherit;
-  background: #2c2c2e;
-  border: 1px solid #444;
-  border-radius: 6px;
   padding: 0.35rem 0.5rem;
-}
-
-.phone-panel button {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 7px;
   cursor: pointer;
 }
 
 .phone-panel button:hover {
-  background: #3a3a3c;
-}
-
-.phone-panel :focus-visible {
-  outline: 2px solid #64d2ff;
-  outline-offset: 2px;
+  background: var(--raised-hover);
 }
 
 .phone-buttons {
@@ -245,7 +531,7 @@ body {
 }
 
 .phone-stats dt {
-  color: #999;
+  color: var(--muted);
 }
 
 .phone-stats dd {
@@ -256,11 +542,14 @@ body {
 
 .phone-error {
   margin: 0.5rem 0 0;
-  color: #ff9f96;
+  color: var(--danger);
 }
 
-.phone-error[hidden] {
-  display: none;
+/* With less room the view controls drop their labels (the tooltips still say what they do). */
+@container (max-width: 1000px) {
+  .view-controls .label {
+    display: none;
+  }
 }
 
 /* Phone page */
@@ -280,7 +569,7 @@ body {
 
 .camera-info {
   padding: 0.75rem;
-  background: #1c1c1e;
+  background: var(--panel);
 }
 
 .camera-info p {
@@ -297,7 +586,7 @@ body {
 .camera-buttons button {
   font: inherit;
   color: inherit;
-  background: #2c2c2e;
+  background: var(--raised);
   border: 1px solid #444;
   border-radius: 6px;
   padding: 0.5rem 0.75rem;
@@ -306,75 +595,6 @@ body {
 .camera-note {
   color: #999;
   font-size: 0.85rem;
-}
-
-/* The stage keeps the camera's aspect ratio and fits the space beside the panel. */
-.stage-area {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  container-type: size;
-}
-
-.stage {
-  --aspect: 1.7778;
-  position: relative;
-  aspect-ratio: var(--aspect);
-  width: min(100cqw, 100cqh * var(--aspect));
-  background: #222;
-  overflow: hidden;
-}
-
-.stage video,
-.stage canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.stage video {
-  object-fit: fill;
-  transform-origin: 0 0;
-}
-
-.stage.panning canvas {
-  cursor: grab;
-}
-
-.stage canvas {
-  touch-action: none;
-  cursor: crosshair;
-}
-
-.stage-message {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  padding: 1rem;
-  text-align: center;
-  color: #999;
-}
-
-.stage-message[hidden] {
-  display: none;
-}
-
-.calibration-hint {
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  background: #1c1c1e;
-  border-top: 1px solid #333;
-  color: #ccc;
-  font-size: 0.9rem;
-}
-
-.calibration-hint[hidden] {
-  display: none;
 }
 
 /* Calibration corners: drag them, or click one and use the arrow keys.
@@ -417,11 +637,7 @@ body {
 /* The selected corner (the one the arrow keys move) gets a blue ring. */
 .corner-handle:focus {
   outline: none;
-  box-shadow: 0 0 0 3px #64d2ff;
-}
-
-.corner-handle[hidden] {
-  display: none;
+  box-shadow: 0 0 0 3px var(--accent);
 }
 
 .corner-label {
