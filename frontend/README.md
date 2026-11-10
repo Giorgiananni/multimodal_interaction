@@ -35,12 +35,31 @@ The tools are on the left. The row above the image holds the current tool's sett
 
 | Key | Action |
 |---|---|
-| P, H, F, E, M | Pen, Highlighter, Fading ink, Eraser, Move view |
+| V, P, H, F, E, M | Select, Pen, Highlighter, Fading ink, Eraser, Move view |
+| Delete | Delete the selected picture or camera |
 | 1–5 | Colour |
 | [ and ] | Thinner or thicker line |
 | Hold Space and drag | Move the view with any tool |
 | Ctrl+Z | Undo |
-| Esc | Close Setup, or cancel automatic calibration |
+| Esc | Deselect, close Setup, or cancel automatic calibration |
+
+## Pictures and camera on the table
+
+- **Picture:** drop a picture onto the camera image, paste one (Ctrl+V), or click **Picture** in the tools. It lands where you dropped it.
+- **Camera:** click **Camera** to show your webcam on the table. Choose which camera under **Your camera** in Setup.
+- **Select tool:** click an object to select it.
+  - Drag it to move it.
+  - Drag a corner to resize it.
+  - Drag the round handle above it to rotate it; hold Shift to snap to 15°.
+  - The red button deletes it.
+- **Settings row:** with an object selected, it shows Opacity, **Show on laptop**, **Mirror** (camera only), **Bring to front** and **Delete**.
+- **Undo** takes back adding, deleting, moving, resizing, rotating, opacity and mirroring, mixed in order with the drawing. **Clear** removes only the drawing.
+
+Objects are placed on the table itself, so they stay rectangular and in proportion on the real table whatever angle the camera sees it from. Drawings go on top of them. The table is assumed to be 120 × 80 cm (`TABLE_SIZE` in `src/objects.js`, the edge from corner 1 to 2 first) until it's measured.
+
+**Show on laptop** is off by default, so you see the object the way the table camera sees it. Turn it on to see it sharp over the camera image.
+
+The projector window opens the webcam itself. In Firefox it may ask for camera permission there the first time.
 
 Line width is relative to the table, so a line looks the same size on the laptop as the camera sees it on the table. With an angled camera this is an average: lines look slightly smaller at the far end.
 
@@ -94,6 +113,8 @@ Lines are only drawn inside the table. The camera can look at the table from an 
 remote.html / src/remote.js        camera + drawing, owns the drawing state
 projector.html / src/projector.js  drawings only, full screen on the projector
 src/strokes.js                     stroke data, applying messages, drawing to a canvas
+src/objects.js                     pictures and camera on the table: data, geometry, messages
+src/media.js                       shows objects warped onto the table (CSS matrix3d)
 src/icons.js                       the few Lucide icons the remote view uses
 src/calibration.js                 corners, perspective transform, grid, draggable corner handles
 src/auto-calibration.js            measures the camera-to-projector mapping with projected dots

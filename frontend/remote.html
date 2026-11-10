@@ -22,6 +22,12 @@
       <nav class="rail" aria-label="Tools">
         <div class="rail-group" id="tools"></div>
         <div class="rail-group">
+          <button class="rail-button" id="add-image" type="button" title="Add a picture (or drop or paste one on the image)" data-icon="image-plus"><span class="label">Picture</span></button>
+          <button class="rail-button" id="add-camera" type="button" title="Show your camera on the table" data-icon="video"><span class="label">Camera</span></button>
+          <input id="image-file" type="file" accept="image/*" multiple hidden />
+        </div>
+        <span class="spacer"></span>
+        <div class="rail-group">
           <button class="rail-button" id="undo" type="button" title="Undo (Ctrl+Z)" data-icon="undo-2"><span class="label">Undo</span></button>
           <button class="rail-button" id="clear" type="button" title="Clear everything (Undo brings it back)" data-icon="trash-2"><span class="label">Clear</span></button>
         </div>
@@ -29,10 +35,20 @@
 
       <main class="main">
         <div class="subbar">
-          <div class="tool-settings">
+          <div class="tool-settings" id="draw-settings">
             <label class="slider" id="width-control" title="Width ([ and ])">Width <input id="width" type="range" min="0.002" max="0.06" step="0.001" /></label>
             <label class="slider" id="opacity-control">Opacity <input id="opacity" type="range" min="0.1" max="1" step="0.05" /></label>
             <div class="colors" id="colors" aria-label="Colour" title="Colour (1–5)"></div>
+          </div>
+          <div class="object-settings" id="object-settings" hidden>
+            <span class="object-empty" id="object-empty">Click a picture or camera on the image to change it, or drop a picture onto the image.</span>
+            <div class="object-controls" id="object-controls" hidden>
+              <label class="slider">Opacity <input id="object-opacity" type="range" min="0.1" max="1" step="0.05" /></label>
+              <button class="switch" id="object-show" type="button" aria-pressed="false" title="Show it over the camera image on this screen. The table camera shows it either way." data-icon="monitor"><span class="label">Show on laptop</span></button>
+              <button class="switch" id="object-mirror" type="button" aria-pressed="true" data-icon="flip-horizontal"><span class="label">Mirror</span></button>
+              <button class="button" id="object-front" type="button" data-icon="bring-to-front"><span class="label">Bring to front</span></button>
+              <button class="button" id="object-delete" type="button" title="Delete (Del)" data-icon="trash-2"><span class="label">Delete</span></button>
+            </div>
           </div>
           <span class="spacer"></span>
           <div class="view-controls">
@@ -49,6 +65,7 @@
         <div class="stage-area">
           <div class="stage" id="stage">
             <div class="image-frame" id="image-frame"><video id="video" autoplay muted playsinline></video></div>
+            <div class="media-layer" id="media"></div>
             <p class="stage-message" id="message">Starting camera…</p>
             <canvas id="ink"></canvas>
             <div class="image-frame handles-frame" id="handles-frame"></div>
@@ -80,6 +97,11 @@
             <button class="button toggle" id="calibrate" type="button" aria-pressed="false" data-icon="scan"><span class="label">Adjust by hand</span></button>
             <button class="button" id="reset-corners" type="button" hidden><span class="label">Reset corners</span></button>
           </div>
+        </section>
+        <section class="setup-step">
+          <h3>Your camera</h3>
+          <p class="setup-note">Shown on the table when you click Camera in the tools.</p>
+          <select id="person-camera" aria-label="Your camera"></select>
         </section>
       </aside>
     </div>

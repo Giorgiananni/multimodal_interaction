@@ -12,6 +12,18 @@ import {
 } from './calibration.js'
 import { onMessage, send } from './channel.js'
 import { fillIcons, icon } from './icons.js'
+import { createMediaLayer, openCamera } from './media.js'
+import {
+  MAX_WIDTH,
+  MIN_WIDTH,
+  applyObjectMessage,
+  defaultWidth,
+  fromCm,
+  insidePolygon,
+  objectCorners,
+  prepareImage,
+  toCm,
+} from './objects.js'
 import { createPhonePanel } from './phone-panel.js'
 import { connectPhone } from './phone-viewer.js'
 import {
@@ -36,6 +48,10 @@ const calibrationHint = document.querySelector('#calibration-hint')
 fillIcons()
 
 const strokes = []
+// Pictures and camera video on the table, back to front, and the one selected (by id).
+const objects = []
+let selectedId = null
+const media = createMediaLayer(document.querySelector('#media'))
 let color = COLORS[0].value
 let toolName = 'pen'
 // Each tool remembers its own width and opacity.
@@ -107,6 +123,12 @@ const surface = createSurface(canvas, (ctx, width, height) => {
   }
   ctx.restore()
 
+  // Objects: shown over the camera image only when asked, outlined while selecting.
+  const tableToStage = tableToStagePixels()
+  media.setClip(cameraCorners.map(([x, y]) => [image.left + x * image.width, image.top + y * image.height]))
+  media.render(objects, tableToStage, (object) => object.showOnLaptop && !hideDrawings && !auto && !calibrating)
+  if (!auto && !calibrating) drawObjectOutlines(ctx)
+
   // While a slider is being adjusted the pointer is on the toolbar, so show the size in the middle.
   const { width: size } = toolSettings[toolName]
   if (showSizePreview && size !== undefined) {
@@ -117,7 +139,7 @@ const surface = createSurface(canvas, (ctx, width, height) => {
 
 // The pen's footprint under the pointer, at the size it will have on the table.
 function drawBrushPreview(ctx, toPixel, tableWidth) {
-  if (!brushPoint || calibrating || active || toolName === 'pan') return
+  if (!brushPoint || calibrating || active || toolSettings[toolName].width === undefined) return
   drawFootprint(ctx, toPixel(brushPoint), (toolSettings[toolName].width * tableWidth) / 2, 1)
 }
 
@@ -155,9 +177,142 @@ function dispatch(msg) {
   surface.requestRender()
 }
 
+function dispatchObject(msg) {
+  applyObjectMessage(objects, msg)
+  send(msg)
+  if (selectedId && !findObject(selectedId)) selectedId = null
+  updateObjectSettings()
+  surface.requestRender()
+}
+
+const findObject = (id) => objects.find((object) => object.id === id)
+
+// --- Object outlines and handles ---------------------------------------------------
+
+// In screen pixels.
+const HANDLE_SIZE = 9
+const HANDLE_HIT = 14
+const ROTATE_OFFSET = 30
+const DELETE_OFFSET = 24
+const DELETE_RADIUS = 11
+
+// Maps a table point (0–1) to stage pixels, through the camera corners.
+function tableToStagePixels() {
+  const image = imageRect()
+  const tableToCamera = homography(DEFAULT_CORNERS, cameraCorners)
+  return (point) => {
+    const mapped = tableToCamera && applyHomography(tableToCamera, point)
+    return mapped && [image.left + mapped[0] * image.width, image.top + mapped[1] * image.height]
+  }
+}
+
+// Where an object and its handles are on screen, or null if it can't be shown.
+function objectOnScreen(object, tableToStage = tableToStagePixels()) {
+  const corners = objectCorners(object).map(tableToStage)
+  if (!corners.every(Boolean)) return null
+  const center = [corners.reduce((sum, [x]) => sum + x, 0) / 4, corners.reduce((sum, [, y]) => sum + y, 0) / 4]
+  const away = (from, distance) => {
+    const dx = from[0] - center[0]
+    const dy = from[1] - center[1]
+    const length = Math.hypot(dx, dy) || 1
+    return [from[0] + (dx / length) * distance, from[1] + (dy / length) * distance]
+  }
+  const topMiddle = [(corners[0][0] + corners[1][0]) / 2, (corners[0][1] + corners[1][1]) / 2]
+  return { corners, center, topMiddle, rotate: away(topMiddle, ROTATE_OFFSET), remove: away(corners[1], DELETE_OFFSET) }
+}
+
+function drawObjectOutlines(ctx) {
+  const tableToStage = tableToStagePixels()
+  for (const object of objects) {
+    const selected = object.id === selectedId
+    if (!selected && toolName !== 'select') continue
+    const shape = objectOnScreen(object, tableToStage)
+    if (!shape) continue
+    const outline = () => {
+      ctx.beginPath()
+      shape.corners.forEach(([x, y]) => ctx.lineTo(x, y))
+      ctx.closePath()
+    }
+    ctx.save()
+    if (selected) {
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)'
+      ctx.lineWidth = 4
+      outline()
+      ctx.stroke()
+      ctx.strokeStyle = '#64d2ff'
+      ctx.lineWidth = 2
+      outline()
+      ctx.stroke()
+      // Rotate handle on a short stalk from the top edge.
+      ctx.beginPath()
+      ctx.moveTo(...shape.topMiddle)
+      ctx.lineTo(...shape.rotate)
+      ctx.stroke()
+      drawHandle(ctx, shape.rotate, 'circle')
+      for (const corner of shape.corners) drawHandle(ctx, corner, 'square')
+      drawDeleteButton(ctx, shape.remove)
+    } else {
+      ctx.setLineDash([6, 5])
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)'
+      ctx.lineWidth = 1.5
+      outline()
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+}
+
+function drawHandle(ctx, [x, y], shape) {
+  ctx.fillStyle = '#ffffff'
+  ctx.strokeStyle = '#0a84ff'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  if (shape === 'circle') ctx.arc(x, y, HANDLE_SIZE / 2 + 1, 0, Math.PI * 2)
+  else ctx.rect(x - HANDLE_SIZE / 2, y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE)
+  ctx.fill()
+  ctx.stroke()
+}
+
+function drawDeleteButton(ctx, [x, y]) {
+  ctx.fillStyle = '#ff453a'
+  ctx.beginPath()
+  ctx.arc(x, y, DELETE_RADIUS, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 2
+  const arm = DELETE_RADIUS * 0.4
+  ctx.beginPath()
+  ctx.moveTo(x - arm, y - arm)
+  ctx.lineTo(x + arm, y + arm)
+  ctx.moveTo(x + arm, y - arm)
+  ctx.lineTo(x - arm, y + arm)
+  ctx.stroke()
+}
+
+// What's under a stage point: { object, part: 'remove' | 'rotate' | 'scale' | 'move' }, or null.
+function objectAt(point) {
+  const near = (target, radius = HANDLE_HIT) => Math.hypot(point[0] - target[0], point[1] - target[1]) <= radius
+  const tableToStage = tableToStagePixels()
+  const selected = findObject(selectedId)
+  const shape = selected && objectOnScreen(selected, tableToStage)
+  if (shape) {
+    if (near(shape.remove, DELETE_RADIUS + 3)) return { object: selected, part: 'remove' }
+    if (near(shape.rotate)) return { object: selected, part: 'rotate' }
+    if (shape.corners.some((corner) => near(corner))) return { object: selected, part: 'scale' }
+  }
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const found = objectOnScreen(objects[i], tableToStage)
+    if (found && insidePolygon(point, found.corners)) return { object: objects[i], part: 'move' }
+  }
+  return null
+}
+
+const OBJECT_CURSORS = { remove: 'pointer', rotate: 'grab', scale: 'nwse-resize', move: 'move' }
+
 // The remote view owns the drawing and the camera corners. A projector that opens later asks for them.
 function sendEverything() {
   send({ type: 'state', strokes })
+  send({ type: 'objects-state', objects })
   send({ type: 'camera-corners', corners: cameraCorners })
   announceCalibrating()
   send({ type: 'cursor', point: null })
@@ -262,17 +417,128 @@ canvas.addEventListener('pointerdown', (event) => {
     return
   }
 
+  if (toolName === 'select') {
+    startObjectGesture(event)
+    return
+  }
+
   const { width, opacity, fades, erases } = toolSettings[toolName]
   active = { pointerId: event.pointerId, id: crypto.randomUUID() }
+  undoStack.push({ type: 'stroke', id: active.id })
   dispatch({ type: 'begin', id: active.id, color, width, opacity, fades, erases, point: toImagePoint(event) })
 })
+
+// --- Selecting and changing objects ------------------------------------------------
+
+// The pointer as a point on the table in centimetres, or null beyond the table's horizon.
+function pointerOnTable(event) {
+  const image = imageRect()
+  const [x, y] = stagePoint(event)
+  const cameraToTable = homography(cameraCorners, DEFAULT_CORNERS)
+  const point = cameraToTable && applyHomography(cameraToTable, [(x - image.left) / image.width, (y - image.top) / image.height])
+  return point && toCm(point)
+}
+
+function selectObject(id) {
+  selectedId = id
+  updateObjectSettings()
+  surface.requestRender()
+}
+
+function startObjectGesture(event) {
+  const hit = objectAt(stagePoint(event))
+  if (!hit) {
+    selectObject(null)
+    return
+  }
+  selectObject(hit.object.id)
+  if (hit.part === 'remove') {
+    deleteObject(hit.object.id)
+    return
+  }
+  const start = pointerOnTable(event)
+  if (!start) return
+  const { x, y, width, rotation } = hit.object
+  active = {
+    pointerId: event.pointerId,
+    gesture: hit.part,
+    objectId: hit.object.id,
+    before: { x, y, width, rotation },
+    start,
+    center: toCm([x, y]),
+  }
+}
+
+const ROTATE_SNAP = Math.PI / 12
+
+function moveObjectGesture(event) {
+  const point = pointerOnTable(event)
+  if (!point || !findObject(active.objectId)) return
+  const { before, start, center } = active
+  const changes = {}
+  if (active.gesture === 'move') {
+    const [x, y] = fromCm([center[0] + point[0] - start[0], center[1] + point[1] - start[1]])
+    changes.x = clamp(x)
+    changes.y = clamp(y)
+  } else if (active.gesture === 'rotate') {
+    const angle = (to) => Math.atan2(to[1] - center[1], to[0] - center[0])
+    let rotation = before.rotation + angle(point) - angle(start)
+    // Shift snaps to 15°.
+    if (event.shiftKey) rotation = Math.round(rotation / ROTATE_SNAP) * ROTATE_SNAP
+    changes.rotation = rotation
+  } else if (active.gesture === 'scale') {
+    const distance = (to) => Math.hypot(to[0] - center[0], to[1] - center[1])
+    const ratio = distance(point) / Math.max(distance(start), 0.01)
+    changes.width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, before.width * ratio))
+  }
+  dispatchObject({ type: 'object-update', id: active.objectId, changes })
+}
+
+function endObjectGesture() {
+  const object = findObject(active.objectId)
+  if (!object) return
+  const changed = Object.keys(active.before).some((key) => object[key] !== active.before[key])
+  if (changed) undoStack.push({ type: 'object-change', id: object.id, before: active.before })
+}
+
+function addObject(object) {
+  dispatchObject({ type: 'object-add', object })
+  undoStack.push({ type: 'object-add', id: object.id })
+  selectTool('select')
+  selectObject(object.id)
+}
+
+function deleteObject(id) {
+  const index = objects.findIndex((object) => object.id === id)
+  if (index < 0) return
+  undoStack.push({ type: 'object-remove', object: objects[index], index })
+  dispatchObject({ type: 'object-remove', id })
+}
+
+// Applies a change to the selected object that Undo can take back.
+function changeSelected(changes) {
+  const object = findObject(selectedId)
+  if (!object) return
+  const before = Object.fromEntries(Object.keys(changes).map((key) => [key, object[key]]))
+  undoStack.push({ type: 'object-change', id: object.id, before })
+  dispatchObject({ type: 'object-update', id: object.id, changes })
+}
 
 canvas.addEventListener('pointermove', (event) => {
   moveCursor(event)
   brushPoint = toImagePoint(event)
   showCornersOnTable()
   surface.requestRender()
+  if (toolName === 'select' && !active) {
+    const hit = objectAt(stagePoint(event))
+    canvas.style.cursor = hit ? OBJECT_CURSORS[hit.part] : 'default'
+  }
   if (!active || event.pointerId !== active.pointerId) return
+
+  if (active.gesture) {
+    moveObjectGesture(event)
+    return
+  }
 
   if (active.panning) {
     // The image follows the pointer.
@@ -290,7 +556,8 @@ canvas.addEventListener('pointermove', (event) => {
 
 function endPointer(event) {
   if (!active || event.pointerId !== active.pointerId) return
-  if (!active.panning) dispatch({ type: 'end', id: active.id })
+  if (active.gesture) endObjectGesture()
+  else if (!active.panning) dispatch({ type: 'end', id: active.id })
   active = null
   surface.requestRender()
 }
@@ -600,8 +867,28 @@ const opacityControl = document.querySelector('#opacity-control')
 
 const colorsControl = document.querySelector('#colors')
 
-const TOOL_ICONS = { pen: 'pencil', highlighter: 'highlighter', fading: 'hourglass', eraser: 'eraser', pan: 'hand' }
-const TOOL_KEYS = { pen: 'P', highlighter: 'H', fading: 'F', eraser: 'E', pan: 'M' }
+const TOOL_ICONS = { select: 'mouse-pointer', pen: 'pencil', highlighter: 'highlighter', fading: 'hourglass', eraser: 'eraser', pan: 'hand' }
+const TOOL_KEYS = { select: 'V', pen: 'P', highlighter: 'H', fading: 'F', eraser: 'E', pan: 'M' }
+
+// The settings row shows drawing settings, or the selected object's settings with the Select tool.
+const drawSettings = document.querySelector('#draw-settings')
+const objectSettings = document.querySelector('#object-settings')
+const objectEmpty = document.querySelector('#object-empty')
+const objectControls = document.querySelector('#object-controls')
+const objectOpacity = document.querySelector('#object-opacity')
+const objectShow = document.querySelector('#object-show')
+const objectMirror = document.querySelector('#object-mirror')
+
+function updateObjectSettings() {
+  const object = findObject(selectedId)
+  objectEmpty.hidden = Boolean(object)
+  objectControls.hidden = !object
+  if (!object) return
+  if (!objectOpacity.matches(':active')) objectOpacity.value = object.opacity
+  objectShow.setAttribute('aria-pressed', String(object.showOnLaptop))
+  objectMirror.hidden = object.kind !== 'camera'
+  objectMirror.setAttribute('aria-pressed', String(Boolean(object.mirrored)))
+}
 
 const toolButtons = Object.entries(TOOLS).map(([name, { label }]) => {
   const button = document.createElement('button')
@@ -628,9 +915,46 @@ function selectTool(name) {
     widthInput.value = width
     opacityInput.value = opacity
   }
+  drawSettings.hidden = name === 'select'
+  objectSettings.hidden = name !== 'select'
+  if (name !== 'select') selectedId = null
+  canvas.style.cursor = ''
+  updateObjectSettings()
   stage.classList.toggle('panning', name === 'pan')
+  surface.requestRender()
 }
 selectTool(toolName)
+
+// --- Object settings ---------------------------------------------------------------
+
+// Opacity: one Undo step per drag of the slider.
+let opacityBefore = null
+objectOpacity.addEventListener('input', () => {
+  const object = findObject(selectedId)
+  if (!object) return
+  opacityBefore ??= { id: object.id, opacity: object.opacity }
+  dispatchObject({ type: 'object-update', id: object.id, changes: { opacity: Number(objectOpacity.value) } })
+})
+objectOpacity.addEventListener('change', () => {
+  if (opacityBefore) undoStack.push({ type: 'object-change', id: opacityBefore.id, before: { opacity: opacityBefore.opacity } })
+  opacityBefore = null
+})
+
+// Only changes this screen, so it isn't part of Undo.
+objectShow.addEventListener('click', () => {
+  const object = findObject(selectedId)
+  if (object) dispatchObject({ type: 'object-update', id: object.id, changes: { showOnLaptop: !object.showOnLaptop } })
+})
+objectMirror.addEventListener('click', () => {
+  const object = findObject(selectedId)
+  if (object) changeSelected({ mirrored: !object.mirrored })
+})
+document.querySelector('#object-front').addEventListener('click', () => {
+  if (findObject(selectedId)) dispatchObject({ type: 'object-front', id: selectedId })
+})
+document.querySelector('#object-delete').addEventListener('click', () => {
+  if (selectedId) deleteObject(selectedId)
+})
 
 // The size preview in the middle of the image shows while the pointer is over the Width or
 // Opacity setting or dragging one, and briefly after a change from the keyboard.
@@ -712,18 +1036,45 @@ bindToggle('#hide-drawings', hideDrawings, (on) => {
   surface.requestRender()
 })
 
-// What each Clear removed, so Undo can bring it back once the newer lines are undone.
-const clearedDrawings = []
+// Everything Undo can take back, oldest first: lines, Clear, and adding, deleting, moving,
+// resizing, rotating or otherwise changing an object.
+const undoStack = []
 
-function undo() {
-  const last = strokes.at(-1)
-  if (last) dispatch({ type: 'remove', id: last.id })
-  else if (clearedDrawings.length) dispatch({ type: 'state', strokes: clearedDrawings.pop() })
+// Takes back one step. Returns false if there was nothing left to take back (a fading
+// line that has already gone, say), so Undo moves on to the step before.
+function undoStep(step) {
+  switch (step.type) {
+    case 'stroke':
+      if (!strokes.some((stroke) => stroke.id === step.id)) return false
+      dispatch({ type: 'remove', id: step.id })
+      return true
+    case 'clear':
+      dispatch({ type: 'state', strokes: step.strokes })
+      return true
+    case 'object-add':
+      if (!findObject(step.id)) return false
+      dispatchObject({ type: 'object-remove', id: step.id })
+      return true
+    case 'object-remove':
+      dispatchObject({ type: 'object-add', object: step.object, index: step.index })
+      return true
+    case 'object-change':
+      if (!findObject(step.id)) return false
+      dispatchObject({ type: 'object-update', id: step.id, changes: step.before })
+      return true
+    default:
+      return false
+  }
 }
 
+function undo() {
+  while (undoStack.length) if (undoStep(undoStack.pop())) return
+}
+
+// Clear removes the drawing only. Pictures and the camera are deleted one by one.
 function clearDrawing() {
   if (!strokes.length) return
-  clearedDrawings.push([...strokes])
+  undoStack.push({ type: 'clear', strokes: [...strokes] })
   dispatch({ type: 'clear' })
 }
 
@@ -747,7 +1098,13 @@ window.addEventListener('keydown', (event) => {
 
   if (event.key === 'Escape') {
     if (auto) stopAuto()
+    else if (selectedId) selectObject(null)
     else setSetupOpen(false)
+    return
+  }
+  if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId) {
+    event.preventDefault()
+    deleteObject(selectedId)
     return
   }
   if (event.key === ' ') {
@@ -774,6 +1131,122 @@ window.addEventListener('keyup', (event) => {
 
 document.querySelector('#open-projector').addEventListener('click', () => {
   window.open('/projector.html', 'projector', 'popup,width=960,height=540')
+})
+
+// --- Adding pictures and the camera ------------------------------------------------
+
+const PERSON_CAMERA_KEY = 'personCameraId'
+const personCameraSelect = document.querySelector('#person-camera')
+const imageFileInput = document.querySelector('#image-file')
+
+function loadSetting(key) {
+  try {
+    return localStorage.getItem(key) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+function saveSetting(key, value) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Not important: the first camera is used next time.
+  }
+}
+
+personCameraSelect.addEventListener('change', () => saveSetting(PERSON_CAMERA_KEY, personCameraSelect.value))
+
+// A short message over the image, unless calibration is using that space.
+const NOTICE_MS = 5000
+let noticeTimer = null
+function showNotice(text) {
+  if (calibrating || auto) return
+  showCalibrationHint(text)
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => {
+    if (!calibrating && !auto) showCalibrationHint(null)
+  }, NOTICE_MS)
+}
+
+const isImageFile = (file) => file.type.startsWith('image/')
+
+// Where on the table a drop or click was (0–1), or the middle of the table if it was off it.
+function tablePointOr(event) {
+  const point = event && pointerOnTable(event)
+  const [x, y] = point ? fromCm(point) : [0.5, 0.5]
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? [x, y] : [0.5, 0.5]
+}
+
+async function addImages(files, [x, y]) {
+  // Several pictures at once are fanned out a little, so they don't hide each other.
+  for (const [i, file] of files.entries()) {
+    try {
+      const { blob, aspect } = await prepareImage(file)
+      addObject({
+        id: crypto.randomUUID(),
+        kind: 'image',
+        image: blob,
+        aspect,
+        x: clamp(x + i * 0.04),
+        y: clamp(y + i * 0.04),
+        width: defaultWidth(aspect),
+        rotation: 0,
+        opacity: 1,
+        showOnLaptop: false,
+      })
+    } catch {
+      showNotice(`Couldn't open ${file.name} as a picture.`)
+    }
+  }
+}
+
+async function addCamera() {
+  const deviceId = personCameraSelect.value
+  try {
+    const stream = await openCamera(deviceId)
+    const { width = 16, height = 9 } = stream.getVideoTracks()[0].getSettings()
+    addObject({
+      id: crypto.randomUUID(),
+      kind: 'camera',
+      deviceId,
+      mirrored: true,
+      aspect: width / height,
+      x: 0.5,
+      y: 0.5,
+      width: defaultWidth(width / height),
+      rotation: 0,
+      opacity: 1,
+      showOnLaptop: false,
+    })
+  } catch (error) {
+    showNotice(`Couldn't open your camera (${error.name}). Choose another one in Setup.`)
+  }
+}
+
+document.querySelector('#add-image').addEventListener('click', () => imageFileInput.click())
+imageFileInput.addEventListener('change', () => {
+  addImages([...imageFileInput.files].filter(isImageFile), [0.5, 0.5])
+  imageFileInput.value = ''
+})
+document.querySelector('#add-camera').addEventListener('click', addCamera)
+
+stage.addEventListener('dragover', (event) => {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'copy'
+})
+stage.addEventListener('drop', (event) => {
+  const files = [...(event.dataTransfer?.files ?? [])].filter(isImageFile)
+  if (!files.length) return
+  event.preventDefault()
+  addImages(files, tablePointOr(event))
+})
+window.addEventListener('paste', (event) => {
+  const files = [...(event.clipboardData?.files ?? [])].filter(isImageFile)
+  if (!files.length || isTyping(event.target)) return
+  event.preventDefault()
+  addImages(files, [0.5, 0.5])
 })
 
 // --- Camera ------------------------------------------------------------------------
@@ -865,16 +1338,21 @@ function startSource(id) {
   else startCamera(id)
 }
 
-async function listCameras(selectedId) {
+async function listCameras(activeId) {
   const devices = await navigator.mediaDevices.enumerateDevices()
   // Without camera permission the browser hides the real cameras.
   const cameras = devices.filter((device) => device.kind === 'videoinput' && device.deviceId)
-  const options = cameras.map(
-    (camera, i) => new Option(camera.label || `Camera ${i + 1}`, camera.deviceId, false, camera.deviceId === selectedId),
-  )
-  if (!options.length) options.push(new Option('Laptop camera', '', false, selectedId === ''))
-  options.push(new Option('Phone camera', PHONE, false, selectedId === PHONE))
+  const label = (camera, i) => camera.label || `Camera ${i + 1}`
+  const options = cameras.map((camera, i) => new Option(label(camera, i), camera.deviceId, false, camera.deviceId === activeId))
+  if (!options.length) options.push(new Option('Laptop camera', '', false, activeId === ''))
+  options.push(new Option('Phone camera', PHONE, false, activeId === PHONE))
   cameraSelect.replaceChildren(...options)
+
+  // The camera shown on the table: the saved one, or else the first.
+  const personId = loadSetting(PERSON_CAMERA_KEY)
+  const personOptions = cameras.map((camera, i) => new Option(label(camera, i), camera.deviceId, false, camera.deviceId === personId))
+  if (!personOptions.length) personOptions.push(new Option('Laptop camera', ''))
+  personCameraSelect.replaceChildren(...personOptions)
 }
 
 // Fit the image frame to the camera's aspect ratio, so 0–1 coordinates cover exactly the image.

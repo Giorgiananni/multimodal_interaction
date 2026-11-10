@@ -11,6 +11,8 @@ import {
   tableWidthInPixels,
 } from './calibration.js'
 import { onMessage, send } from './channel.js'
+import { createMediaLayer } from './media.js'
+import { applyObjectMessage } from './objects.js'
 import { applyMessage, createSurface, drawStroke, hasFadingStrokes, removeFadedStrokes } from './strokes.js'
 
 const area = document.querySelector('#area')
@@ -18,6 +20,9 @@ const canvas = document.querySelector('#ink')
 const hint = document.querySelector('#hint')
 
 const strokes = []
+// Pictures and camera video on the table, back to front.
+const objects = []
+const media = createMediaLayer(document.querySelector('#media'))
 
 // Where the table corners are in the projector picture (0–1). Set here, in this window.
 const PROJECTOR_CORNERS_KEY = 'projectorCorners'
@@ -52,6 +57,12 @@ const surface = createSurface(canvas, (ctx, width, height) => {
     }
     return
   }
+  // Objects sit under the drawings, on the table. tableToProjector maps the table square.
+  media.setClip(projectorCorners.map(([x, y]) => [x * width, y * height]))
+  media.render(objects, (point) => {
+    const mapped = tableToProjector && applyHomography(tableToProjector, point)
+    return mapped && [mapped[0] * width, mapped[1] * height]
+  })
   if (!cameraToProjector) return
 
   // Only draw on the table.
@@ -109,7 +120,7 @@ onMessage((msg) => {
     dotRadius = msg.radius
     document.documentElement.classList.toggle('measuring', dots !== null)
     if (msg.seq !== undefined) requestAnimationFrame(() => send({ type: 'dots-shown', seq: msg.seq }))
-  } else {
+  } else if (!applyObjectMessage(objects, msg)) {
     applyMessage(strokes, msg)
   }
   surface.requestRender()

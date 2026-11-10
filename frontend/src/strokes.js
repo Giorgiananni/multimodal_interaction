@@ -13,6 +13,7 @@ export const COLORS = [
 
 // Line width is a fraction of the table's width, so it's the same size in every view.
 export const TOOLS = {
+  select: { label: 'Select' },
   pen: { label: 'Pen', width: 0.006, opacity: 1 },
   highlighter: { label: 'Highlighter', width: 0.03, opacity: 0.4 },
   fading: { label: 'Fading ink', width: 0.006, opacity: 1, fades: true },
