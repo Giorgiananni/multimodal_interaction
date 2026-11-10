@@ -12,7 +12,7 @@ import {
 } from './calibration.js'
 import { onMessage, send } from './channel.js'
 import { createMediaLayer } from './media.js'
-import { applyObjectMessage } from './objects.js'
+import { applyObjectMessage, loadTableAspect, setTableAspect } from './objects.js'
 import { applyMessage, createSurface, drawStroke, hasFadingStrokes, removeFadedStrokes } from './strokes.js'
 
 const area = document.querySelector('#area')
@@ -23,6 +23,7 @@ const strokes = []
 // Pictures and camera video on the table, back to front.
 const objects = []
 const media = createMediaLayer(document.querySelector('#media'))
+loadTableAspect()
 
 // Where the table corners are in the projector picture (0–1). Set here, in this window.
 const PROJECTOR_CORNERS_KEY = 'projectorCorners'
@@ -111,6 +112,8 @@ onMessage((msg) => {
     if (isCorners(msg.corners)) setProjectorCorners(msg.corners)
   } else if (msg.type === 'calibrate') {
     setCalibrating(msg.on, msg.locked)
+  } else if (msg.type === 'table-shape') {
+    if (msg.aspect > 0) setTableAspect(msg.aspect)
   } else if (msg.type === 'ping') {
     send({ type: 'hello' })
   } else if (msg.type === 'cursor') {

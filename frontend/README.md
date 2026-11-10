@@ -35,7 +35,7 @@ The tools are on the left. The row above the image holds the current tool's sett
 
 | Key | Action |
 |---|---|
-| V, P, H, F, E, M | Select, Pen, Highlighter, Fading ink, Eraser, Move view |
+| V, P, H, F, E, T, M | Select, Pen, Highlighter, Fading ink, Eraser, Text, Move view |
 | Delete | Delete the selected picture or camera |
 | 1–5 | Colour |
 | [ and ] | Thinner or thicker line |
@@ -46,6 +46,7 @@ The tools are on the left. The row above the image holds the current tool's sett
 ## Pictures and camera on the table
 
 - **Picture:** drop a picture onto the camera image, paste one (Ctrl+V), or click **Picture** in the tools. It lands where you dropped it.
+- **Text:** with the Text tool, click where the text should go and type. Enter places it, Shift+Enter starts a new line, Esc cancels. Colour and Size are in the settings row. To edit text, click it with the Text tool, or double-click it with Select. Emptying it deletes it.
 - **Camera:** click **Camera** to show your webcam on the table. Choose which camera under **Your camera** in Setup.
 - **Select tool:** click an object to select it.
   - Drag it to move it.
@@ -55,7 +56,9 @@ The tools are on the left. The row above the image holds the current tool's sett
 - **Settings row:** with an object selected, it shows Opacity, **Show on laptop**, **Mirror** (camera only), **Bring to front** and **Delete**.
 - **Undo** takes back adding, deleting, moving, resizing, rotating, opacity and mirroring, mixed in order with the drawing. **Clear** removes only the drawing.
 
-Objects are placed on the table itself, so they stay rectangular and in proportion on the real table whatever angle the camera sees it from. Drawings go on top of them. The table is assumed to be 120 × 80 cm (`TABLE_SIZE` in `src/objects.js`, the edge from corner 1 to 2 first) until it's measured.
+Objects are placed on the table itself, so they stay rectangular and in proportion on the real table whatever angle the camera sees it from. Drawings go on top of them.
+
+To keep proportions right, the app needs the table's shape. It's assumed to be 120 × 80 cm until it's measured with a sheet of A4 (see Calibrate). Only the shape is measured, not the size, so text sizes treat the table as 120 cm wide.
 
 **Show on laptop** is off by default, so you see the object the way the table camera sees it. Turn it on to see it sharp over the camera image.
 
@@ -94,7 +97,8 @@ Do this once per setup, and again whenever the projector, camera or table moves.
 1. Put the projector window on the projector and press **F** for full screen. Keep the table clear and the camera still.
 2. In **Setup**, click **Auto calibrate**. The projector flashes 12 dots, one at a time, and the camera finds them. Dots that miss the table are left out, but at least 6 must land on it.
 3. Click the four table corners in the camera image, in any order. A small dot on the table follows the pointer, so you can check it lands in the right place. Scrolling zooms in for a more exact click.
-4. The table shows a grid. If it's slightly off, drag a corner in the remote view, then click **Done**.
+4. Optional: lay a sheet of A4 flat on the table, with its long side left–right in the camera image, and click its four corners. This measures the table's shape (width : depth), so pictures and text keep their proportions. Click **Skip** (or press Esc) to keep the current shape. To measure again later, use **Measure with A4** in Setup.
+5. The table shows a grid. If it's slightly off, drag a corner in the remote view, then click **Done**.
 
 If it can't find enough dots, dim the room and check that the camera sees the projected picture.
 

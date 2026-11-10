@@ -39,6 +39,7 @@
             <label class="slider" id="width-control" title="Width ([ and ])">Width <input id="width" type="range" min="0.002" max="0.06" step="0.001" /></label>
             <label class="slider" id="opacity-control">Opacity <input id="opacity" type="range" min="0.1" max="1" step="0.05" /></label>
             <div class="colors" id="colors" aria-label="Colour" title="Colour (1–5)"></div>
+            <label class="slider" id="text-size-control" title="Letter size on the table">Size <input id="text-size" type="range" min="2" max="15" step="0.5" /></label>
           </div>
           <div class="object-settings" id="object-settings" hidden>
             <span class="object-empty" id="object-empty">Click a picture or camera on the image to change it, or drop a picture onto the image.</span>
@@ -96,6 +97,10 @@
             <button class="button" id="auto-calibrate" type="button" data-icon="wand-sparkles"><span class="label">Auto calibrate</span></button>
             <button class="button toggle" id="calibrate" type="button" aria-pressed="false" data-icon="scan"><span class="label">Adjust by hand</span></button>
             <button class="button" id="reset-corners" type="button" hidden><span class="label">Reset corners</span></button>
+          </div>
+          <p class="setup-note" id="table-shape"></p>
+          <div class="setup-buttons">
+            <button class="button" id="measure-paper" type="button" title="Click the corners of an A4 sheet on the table to measure the table's shape" data-icon="ruler"><span class="label">Measure with A4</span></button>
           </div>
         </section>
         <section class="setup-step">

@@ -16,12 +16,20 @@ import { createMediaLayer, openCamera } from './media.js'
 import {
   MAX_WIDTH,
   MIN_WIDTH,
+  TABLE_SIZE,
   applyObjectMessage,
   defaultWidth,
   fromCm,
   insidePolygon,
+  letterSize,
+  loadTableAspect,
+  measureTextAspect,
   objectCorners,
   prepareImage,
+  saveTableAspect,
+  tableAspect,
+  tableAspectFromPaper,
+  textWidth,
   toCm,
 } from './objects.js'
 import { createPhonePanel } from './phone-panel.js'
@@ -51,6 +59,10 @@ const strokes = []
 // Pictures and camera video on the table, back to front, and the one selected (by id).
 const objects = []
 let selectedId = null
+// The text being typed: { element, objectId, point, color, size }, or null.
+let textEditor = null
+// The table shape (width / depth), if it was measured with A4.
+let tableShapeMeasured = loadTableAspect()
 const media = createMediaLayer(document.querySelector('#media'))
 let color = COLORS[0].value
 let toolName = 'pen'
@@ -107,6 +119,8 @@ const surface = createSurface(canvas, (ctx, width, height) => {
   ctx.rect(0, 0, image.width, image.height)
   ctx.clip()
   if (auto) {
+    // While clicking the A4 sheet, the table's outline shows what it's measured against.
+    if (auto.tableCorners) drawGrid(ctx, homography(DEFAULT_CORNERS, auto.tableCorners), image.width, image.height, { divisions: 1, alpha: 0.6 })
     for (const point of auto.points ?? []) outlineCircle(ctx, toPixel(point), CLICKED_CORNER_RADIUS, 1)
   } else {
     for (const stroke of strokes) {
@@ -128,6 +142,8 @@ const surface = createSurface(canvas, (ctx, width, height) => {
   media.setClip(cameraCorners.map(([x, y]) => [image.left + x * image.width, image.top + y * image.height]))
   media.render(objects, tableToStage, (object) => object.showOnLaptop && !hideDrawings && !auto && !calibrating)
   if (!auto && !calibrating) drawObjectOutlines(ctx)
+  // The text box follows zooming and panning.
+  placeTextEditor()
 
   // While a slider is being adjusted the pointer is on the toolbar, so show the size in the middle.
   const { width: size } = toolSettings[toolName]
@@ -313,6 +329,7 @@ const OBJECT_CURSORS = { remove: 'pointer', rotate: 'grab', scale: 'nwse-resize'
 function sendEverything() {
   send({ type: 'state', strokes })
   send({ type: 'objects-state', objects })
+  send({ type: 'table-shape', aspect: tableAspect() })
   send({ type: 'camera-corners', corners: cameraCorners })
   announceCalibrating()
   send({ type: 'cursor', point: null })
@@ -402,8 +419,10 @@ const clamp = (value) => Math.min(1, Math.max(0, value))
 const round = (value) => Math.round(value * 10000) / 10000
 
 canvas.addEventListener('pointerdown', (event) => {
-  if (auto?.phase === 'corners' && event.button === 0) {
-    addTableCorner(toImagePoint(event))
+  // Clicking the image places text that's being typed (the Text tool handles its own clicks).
+  if (textEditor && toolName !== 'text') commitTextEditor()
+  if ((auto?.phase === 'corners' || auto?.phase === 'paper') && event.button === 0) {
+    addClickedCorner(toImagePoint(event))
     return
   }
   if (active || calibrating || auto?.phase === 'measuring') return
@@ -419,6 +438,10 @@ canvas.addEventListener('pointerdown', (event) => {
 
   if (toolName === 'select') {
     startObjectGesture(event)
+    return
+  }
+  if (toolName === 'text') {
+    textClick(event)
     return
   }
 
@@ -515,14 +538,135 @@ function deleteObject(id) {
   dispatchObject({ type: 'object-remove', id })
 }
 
-// Applies a change to the selected object that Undo can take back.
-function changeSelected(changes) {
-  const object = findObject(selectedId)
+// Applies a change to an object that Undo can take back.
+function changeObject(id, changes) {
+  const object = findObject(id)
   if (!object) return
   const before = Object.fromEntries(Object.keys(changes).map((key) => [key, object[key]]))
-  undoStack.push({ type: 'object-change', id: object.id, before })
-  dispatchObject({ type: 'object-update', id: object.id, changes })
+  undoStack.push({ type: 'object-change', id, before })
+  dispatchObject({ type: 'object-update', id, changes })
 }
+
+const changeSelected = (changes) => changeObject(selectedId, changes)
+
+// --- Text --------------------------------------------------------------------------
+//
+// Clicking with the Text tool opens a box where the text will go, at about the size it will
+// have on the table. Enter places it, Shift+Enter starts a new line, Esc cancels. Clicking
+// existing text with the Text tool (or double-clicking it with Select) edits it.
+
+function openTextEditor({ object = null, point }) {
+  commitTextEditor()
+  const element = document.createElement('textarea')
+  element.className = 'text-editor'
+  element.rows = 1
+  element.spellcheck = false
+  element.setAttribute('aria-label', 'Text to show on the table')
+  element.value = object?.text ?? ''
+  textEditor = {
+    element,
+    objectId: object?.id ?? null,
+    point: object ? [object.x, object.y] : point,
+    color: object?.color ?? color,
+    size: object ? letterSize(object) : toolSettings.text.size,
+  }
+  element.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault()
+      commitTextEditor()
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      cancelTextEditor()
+    }
+  })
+  element.addEventListener('input', placeTextEditor)
+  stage.append(element)
+  placeTextEditor()
+  requestAnimationFrame(() => element.focus())
+}
+
+// Puts the box where the text will be, with letters about as big as they'll look there.
+function placeTextEditor() {
+  if (!textEditor) return
+  const { element, point, size } = textEditor
+  const tableToStage = tableToStagePixels()
+  const at = tableToStage(point)
+  const oneCm = tableToStage([point[0] + 1 / TABLE_SIZE.width, point[1]])
+  if (!at || !oneCm) return
+  const pixelsPerCm = Math.hypot(oneCm[0] - at[0], oneCm[1] - at[1])
+  element.style.left = `${at[0]}px`
+  element.style.top = `${at[1]}px`
+  element.style.fontSize = `${Math.max(12, size * pixelsPerCm)}px`
+  element.style.color = textEditor.color
+  element.rows = element.value.split('\n').length
+  element.style.width = '0'
+  element.style.width = `${element.scrollWidth + 4}px`
+}
+
+function cancelTextEditor() {
+  if (!textEditor) return
+  const { element } = textEditor
+  textEditor = null
+  element.remove()
+}
+
+function commitTextEditor() {
+  if (!textEditor) return
+  const { element, objectId, point, color: textColor, size } = textEditor
+  textEditor = null
+  element.remove()
+  const text = element.value.replace(/\s+$/, '')
+  const existing = objectId && findObject(objectId)
+  if (!text.trim()) {
+    // Emptying a text deletes it.
+    if (existing) deleteObject(objectId)
+    return
+  }
+  const aspect = measureTextAspect(text)
+  const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, textWidth(text, aspect, size)))
+  if (existing) {
+    if (text !== existing.text || textColor !== existing.color || Math.abs(width - existing.width) > 1e-6) {
+      changeObject(objectId, { text, aspect, width, color: textColor })
+    }
+    return
+  }
+  addObject({
+    id: crypto.randomUUID(),
+    kind: 'text',
+    text,
+    color: textColor,
+    aspect,
+    x: clamp(point[0]),
+    y: clamp(point[1]),
+    width,
+    rotation: 0,
+    opacity: 1,
+    showOnLaptop: false,
+  })
+}
+
+function textClick(event) {
+  // Keeps the new box focused instead of the page.
+  event.preventDefault()
+  if (textEditor) {
+    commitTextEditor()
+    return
+  }
+  const hit = objectAt(stagePoint(event))
+  if (hit?.object.kind === 'text' && hit.part === 'move') {
+    openTextEditor({ object: hit.object })
+    return
+  }
+  const point = pointerOnTable(event)
+  if (point) openTextEditor({ point: fromCm(point) })
+}
+
+canvas.addEventListener('dblclick', (event) => {
+  if (toolName !== 'select') return
+  const hit = objectAt(stagePoint(event))
+  if (hit?.object.kind === 'text' && hit.part === 'move') openTextEditor({ object: hit.object })
+})
 
 canvas.addEventListener('pointermove', (event) => {
   moveCursor(event)
@@ -748,9 +892,17 @@ const MIN_CORNER_DISTANCE = 0.02
 
 function setAuto(state) {
   auto = state
-  autoButton.querySelector('.label').textContent = state ? 'Cancel' : 'Auto calibrate'
+  // The A4 step is optional, so during auto calibration it can be skipped.
+  const label = !state ? 'Auto calibrate' : state.phase === 'paper' && state.matrix ? 'Skip' : 'Cancel'
+  autoButton.querySelector('.label').textContent = label
   updateCalibrationStatus()
   surface.requestRender()
+}
+
+// Skip the optional A4 step, or stop anything else that's running.
+function skipOrStopAuto() {
+  if (auto?.phase === 'paper' && auto.matrix) finishPaper(null)
+  else stopAuto()
 }
 
 function stopAuto() {
@@ -787,24 +939,27 @@ async function startAuto() {
 }
 
 autoButton.addEventListener('click', () => {
-  if (auto) stopAuto()
+  if (auto) skipOrStopAuto()
   else startAuto()
 })
 
 function showCornersOnTable() {
-  if (auto?.phase !== 'corners') return
+  if (!auto?.matrix || !auto.points) return
   const points = brushPoint ? [...auto.points, brushPoint] : auto.points
   const dots = points.map((point) => applyHomography(auto.matrix, point)).filter(Boolean)
   setDots(dots, POINTER_DOT_RADIUS)
 }
 
-function addTableCorner(point) {
+// A clicked corner of the table or of the A4 sheet.
+function addClickedCorner(point) {
   const distanceTo = ([x, y]) => Math.hypot(x - point[0], y - point[1])
   if (auto.points.some((placed) => distanceTo(placed) < MIN_CORNER_DISTANCE)) return
   auto.points.push(point)
   showCornersOnTable()
   surface.requestRender()
-  if (auto.points.length === 4) finishTableCorners()
+  if (auto.points.length < 4) return
+  if (auto.phase === 'corners') finishTableCorners()
+  else finishPaper(sortCorners(auto.points))
 }
 
 // Corner 1 is top-left in the camera image, then clockwise, whatever order they were clicked in.
@@ -827,6 +982,13 @@ function finishTableCorners() {
     surface.requestRender()
     return
   }
+  // Next, the optional A4 step.
+  setAuto({ phase: 'paper', matrix, tableCorners: corners, points: [] })
+  showCalibrationHint(HINT_PAPER + ' Click Skip to keep the current shape.')
+  showCornersOnTable()
+}
+
+function completeAutoCalibration(matrix, corners) {
   setAuto(null)
   setDots(null)
   measuredMatrix = matrix
@@ -837,6 +999,70 @@ function finishTableCorners() {
   announceCalibrating()
 }
 
+// --- Measuring the table's shape with A4 -------------------------------------------
+
+const HINT_PAPER =
+  'Optional: lay a sheet of A4 flat on the table, long side left–right in the camera image, and click its ' +
+  "four corners. This measures the table's shape, so pictures and text keep their proportions."
+const tableShapeNote = document.querySelector('#table-shape')
+
+function updateTableShapeNote() {
+  const aspect = tableAspect()
+  tableShapeNote.textContent = tableShapeMeasured
+    ? `Table shape: ${aspect.toFixed(2)} : 1 (width : depth), measured with A4.`
+    : `Table shape: assumed ${TABLE_SIZE.width} × ${Math.round(TABLE_SIZE.depth)} cm. Measure it with a sheet of A4 for pictures and text in the right proportions.`
+}
+updateTableShapeNote()
+
+function setTableShape(aspect) {
+  saveTableAspect(aspect)
+  tableShapeMeasured = true
+  send({ type: 'table-shape', aspect })
+  updateTableShapeNote()
+  surface.requestRender()
+}
+
+// `paper`: the sheet's corners in the camera image, sorted, or null to skip.
+function finishPaper(paper) {
+  const { matrix, tableCorners } = auto
+  if (paper) {
+    const cameraToTable = homography(tableCorners, DEFAULT_CORNERS)
+    const onTable = cameraToTable && paper.map((point) => applyHomography(cameraToTable, point))
+    const result = onTable?.every(Boolean) && tableAspectFromPaper(onTable)
+    if (!result) {
+      auto.points = []
+      showCalibrationHint("That doesn't look like an A4 sheet lying flat on the table. Click its four corners again.")
+      showCornersOnTable()
+      surface.requestRender()
+      return
+    }
+    setTableShape(result.aspect)
+  }
+  if (matrix) {
+    completeAutoCalibration(matrix, tableCorners)
+  } else {
+    setAuto(null)
+    showCalibrationHint(null)
+    if (paper) showNotice(`Table shape measured: ${tableAspect().toFixed(2)} : 1.`)
+  }
+}
+
+// Measuring again later, without the dots.
+document.querySelector('#measure-paper').addEventListener('click', () => {
+  if (!isCalibrated()) {
+    showNotice('Calibrate first, so the table corners are known.')
+    return
+  }
+  stopAuto()
+  if (calibrating) {
+    setCalibrating(false)
+    announceCalibrating()
+  }
+  hideCursor()
+  setAuto({ phase: 'paper', matrix: null, tableCorners: copyCorners(cameraCorners), points: [] })
+  showCalibrationHint(HINT_PAPER.replace('Optional: l', 'L') + ' Press Esc to cancel.')
+})
+
 // --- Toolbar -----------------------------------------------------------------------
 
 const colorButtons = COLORS.map(({ name, value }) => {
@@ -846,9 +1072,18 @@ const colorButtons = COLORS.map(({ name, value }) => {
   button.title = name
   button.setAttribute('aria-label', name)
   button.style.setProperty('--c', value)
+  // Keeps the focus in the text box while picking a colour for it.
+  button.addEventListener('mousedown', (event) => {
+    if (textEditor) event.preventDefault()
+  })
   button.addEventListener('click', () => {
     color = value
     updateColorButtons()
+    if (textEditor) {
+      textEditor.color = value
+      placeTextEditor()
+      textEditor.element.focus()
+    }
   })
   return button
 })
@@ -866,9 +1101,28 @@ const widthControl = document.querySelector('#width-control')
 const opacityControl = document.querySelector('#opacity-control')
 
 const colorsControl = document.querySelector('#colors')
+const textSizeControl = document.querySelector('#text-size-control')
+const textSizeInput = document.querySelector('#text-size')
 
-const TOOL_ICONS = { select: 'mouse-pointer', pen: 'pencil', highlighter: 'highlighter', fading: 'hourglass', eraser: 'eraser', pan: 'hand' }
-const TOOL_KEYS = { select: 'V', pen: 'P', highlighter: 'H', fading: 'F', eraser: 'E', pan: 'M' }
+// Size of new text, or of the text being typed. The box stays open while it's adjusted.
+textSizeInput.addEventListener('input', () => {
+  toolSettings.text.size = Number(textSizeInput.value)
+  if (!textEditor) return
+  textEditor.size = toolSettings.text.size
+  placeTextEditor()
+})
+textSizeInput.addEventListener('change', () => textEditor?.element.focus())
+
+const TOOL_ICONS = {
+  select: 'mouse-pointer',
+  pen: 'pencil',
+  highlighter: 'highlighter',
+  fading: 'hourglass',
+  eraser: 'eraser',
+  text: 'type',
+  pan: 'hand',
+}
+const TOOL_KEYS = { select: 'V', pen: 'P', highlighter: 'H', fading: 'F', eraser: 'E', text: 'T', pan: 'M' }
 
 // The settings row shows drawing settings, or the selected object's settings with the Select tool.
 const drawSettings = document.querySelector('#draw-settings')
@@ -904,13 +1158,17 @@ const toolButtons = Object.entries(TOOLS).map(([name, { label }]) => {
 document.querySelector('#tools').append(...toolButtons)
 
 function selectTool(name) {
+  if (name !== 'text') commitTextEditor()
   toolName = name
   toolButtons.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.tool === name)))
   const { width, opacity, erases } = toolSettings[name]
   const adjustable = width !== undefined
-  colorsControl.hidden = !adjustable || erases
+  colorsControl.hidden = !(adjustable || name === 'text') || erases
   widthControl.hidden = !adjustable
   opacityControl.hidden = !adjustable || erases
+  textSizeControl.hidden = name !== 'text'
+  textSizeInput.value = toolSettings.text.size
+  stage.classList.toggle('texting', name === 'text')
   if (adjustable) {
     widthInput.value = width
     opacityInput.value = opacity
@@ -1089,7 +1347,8 @@ let spaceHeld = false
 const isTyping = (target) => target.matches?.('select, textarea, input:not([type=range]):not([type=checkbox])')
 
 window.addEventListener('keydown', (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+  // In the text box, Ctrl+Z undoes typing instead.
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !isTyping(event.target)) {
     event.preventDefault()
     undo()
     return
@@ -1097,7 +1356,7 @@ window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
 
   if (event.key === 'Escape') {
-    if (auto) stopAuto()
+    if (auto) skipOrStopAuto()
     else if (selectedId) selectObject(null)
     else setSetupOpen(false)
     return

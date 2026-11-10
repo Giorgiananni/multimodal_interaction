@@ -397,6 +397,10 @@ body {
   cursor: grab;
 }
 
+.stage.texting canvas {
+  cursor: text;
+}
+
 .stage-message {
   position: absolute;
   inset: 0;
@@ -723,6 +727,36 @@ body {
   top: 0;
   transform-origin: 0 0;
   object-fit: fill;
+}
+
+/* Same font as measureTextAspect in objects.js, so the text fills its box. */
+.media-text {
+  font-family: system-ui, sans-serif;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: pre;
+  text-align: center;
+  overflow: visible;
+}
+
+/* Typing text: a box over the image where the text will go. */
+.text-editor {
+  position: absolute;
+  z-index: 3;
+  min-width: 6rem;
+  margin: 0;
+  padding: 0.1em 0.2em;
+  background: rgb(0 0 0 / 0.55);
+  border: 1px dashed #fff;
+  border-radius: 4px;
+  outline: none;
+  font-family: system-ui, sans-serif;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: pre;
+  overflow: hidden;
+  resize: none;
+  translate: -50% -50%;
 }
 
 /* Nothing but the dots while measuring, and only the grid while calibrating. */

@@ -5,7 +5,7 @@
 // perspective transform, so the browser takes care of the perspective, also for live video.
 
 import { homography } from './calibration.js'
-import { objectCorners } from './objects.js'
+import { TEXT_LINE_HEIGHT, objectCorners } from './objects.js'
 
 // The size the elements are laid out at before the transform. Large enough to stay sharp.
 const BASE_WIDTH = 1000
@@ -47,6 +47,9 @@ export function createMediaLayer(container) {
       url = URL.createObjectURL(object.image)
       element.src = url
       element.alt = ''
+    } else if (object.kind === 'text') {
+      element = document.createElement('div')
+      element.classList.add('media-text')
     } else {
       element = document.createElement('video')
       element.autoplay = true
@@ -58,7 +61,7 @@ export function createMediaLayer(container) {
         })
         .catch(() => element.classList.add('media-error'))
     }
-    element.className = 'media-object'
+    element.classList.add('media-object')
     element.dataset.id = object.id
     container.append(element)
     return { element, url }
@@ -85,6 +88,12 @@ export function createMediaLayer(container) {
       element.style.height = `${height}px`
       element.style.zIndex = String(index)
       element.style.opacity = String(object.opacity)
+      if (object.kind === 'text') {
+        if (element.textContent !== object.text) element.textContent = object.text
+        element.style.color = object.color
+        // Letters sized so the lines fill the element's height.
+        element.style.fontSize = `${height / (object.text.split('\n').length * TEXT_LINE_HEIGHT)}px`
+      }
 
       const corners = objectCorners(object).map(tableToPixel)
       // The camera is mirrored by swapping which side of the video goes where.

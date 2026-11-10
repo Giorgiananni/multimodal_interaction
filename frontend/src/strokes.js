@@ -18,6 +18,8 @@ export const TOOLS = {
   highlighter: { label: 'Highlighter', width: 0.03, opacity: 0.4 },
   fading: { label: 'Fading ink', width: 0.006, opacity: 1, fades: true },
   eraser: { label: 'Eraser', width: 0.03, opacity: 1, erases: true },
+  // Letter size in cm on the table.
+  text: { label: 'Text', size: 5 },
   pan: { label: 'Move view' },
 }
 
