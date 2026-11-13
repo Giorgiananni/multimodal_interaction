@@ -1,4 +1,3 @@
-import { measureProjector, setDots } from './auto-calibration.js'
 import {
   DEFAULT_CORNERS,
   applyHomography,
@@ -81,12 +80,8 @@ let showSizePreview = false
 const CAMERA_CORNERS_KEY = 'cameraCorners'
 let cameraCorners = loadCorners(CAMERA_CORNERS_KEY)
 let calibrating = false
-// The running automatic calibration: { phase: 'measuring', controller } while the dots
-// flash, then { phase: 'corners', matrix, points } while the table corners are clicked.
-let auto = null
-// Camera-to-projector mapping from the dots. Kept while fine-tuning, so the projector's
-// corners can follow the camera's corners.
-let measuredMatrix = null
+// Measuring the table shape: { tableCorners, points } while the A4 corners are clicked, or null.
+let paperMeasure = null
 
 // Where the image sits in the stage, in CSS pixels. Along each side the image is centred
 // while it's smaller than the stage, and fills the stage once it's bigger.
@@ -118,10 +113,10 @@ const surface = createSurface(canvas, (ctx, width, height) => {
   ctx.beginPath()
   ctx.rect(0, 0, image.width, image.height)
   ctx.clip()
-  if (auto) {
+  if (paperMeasure) {
     // While clicking the A4 sheet, the table's outline shows what it's measured against.
-    if (auto.tableCorners) drawGrid(ctx, homography(DEFAULT_CORNERS, auto.tableCorners), image.width, image.height, { divisions: 1, alpha: 0.6 })
-    for (const point of auto.points ?? []) outlineCircle(ctx, toPixel(point), CLICKED_CORNER_RADIUS, 1)
+    drawGrid(ctx, homography(DEFAULT_CORNERS, paperMeasure.tableCorners), image.width, image.height, { divisions: 1, alpha: 0.6 })
+    for (const point of paperMeasure.points) outlineCircle(ctx, toPixel(point), CLICKED_CORNER_RADIUS, 1)
   } else {
     for (const stroke of strokes) {
       // With drawings hidden, the camera shows the projected result. The stroke
@@ -140,8 +135,8 @@ const surface = createSurface(canvas, (ctx, width, height) => {
   // Objects: shown over the camera image only when asked, outlined while selecting.
   const tableToStage = tableToStagePixels()
   media.setClip(cameraCorners.map(([x, y]) => [image.left + x * image.width, image.top + y * image.height]))
-  media.render(objects, tableToStage, (object) => object.showOnLaptop && !hideDrawings && !auto && !calibrating)
-  if (!auto && !calibrating) drawObjectOutlines(ctx)
+  media.render(objects, tableToStage, (object) => object.showOnLaptop && !hideDrawings && !paperMeasure && !calibrating)
+  if (!paperMeasure && !calibrating) drawObjectOutlines(ctx)
   // The text box follows zooming and panning.
   placeTextEditor()
 
@@ -333,11 +328,10 @@ function sendEverything() {
   send({ type: 'camera-corners', corners: cameraCorners })
   announceCalibrating()
   send({ type: 'cursor', point: null })
-  setDots(null)
 }
 
 function announceCalibrating() {
-  send({ type: 'calibrate', on: calibrating, locked: measuredMatrix !== null })
+  send({ type: 'calibrate', on: calibrating })
 }
 
 onMessage((msg) => {
@@ -365,7 +359,8 @@ function setStatus(element, state, text) {
 const isCalibrated = () => cameraCorners.some((point, i) => point.some((value, k) => value !== DEFAULT_CORNERS[i][k]))
 
 function updateCalibrationStatus() {
-  if (calibrating || auto) setStatus(calibrationStatus, 'busy', 'Calibrating')
+  if (calibrating) setStatus(calibrationStatus, 'busy', 'Calibrating')
+  else if (paperMeasure) setStatus(calibrationStatus, 'busy', 'Measuring table')
   else if (isCalibrated()) setStatus(calibrationStatus, 'ok', 'Calibrated')
   else setStatus(calibrationStatus, 'warn', 'Not calibrated')
 }
@@ -421,11 +416,11 @@ const round = (value) => Math.round(value * 10000) / 10000
 canvas.addEventListener('pointerdown', (event) => {
   // Clicking the image places text that's being typed (the Text tool handles its own clicks).
   if (textEditor && toolName !== 'text') commitTextEditor()
-  if ((auto?.phase === 'corners' || auto?.phase === 'paper') && event.button === 0) {
-    addClickedCorner(toImagePoint(event))
+  if (paperMeasure && event.button === 0) {
+    addPaperCorner(toImagePoint(event))
     return
   }
-  if (active || calibrating || auto?.phase === 'measuring') return
+  if (active || calibrating) return
   const wantsPan = toolName === 'pan' || spaceHeld || event.button === 1 || event.button === 2
   if (!wantsPan && event.pointerType === 'mouse' && event.button !== 0) return
   canvas.setPointerCapture(event.pointerId)
@@ -671,7 +666,6 @@ canvas.addEventListener('dblclick', (event) => {
 canvas.addEventListener('pointermove', (event) => {
   moveCursor(event)
   brushPoint = toImagePoint(event)
-  showCornersOnTable()
   surface.requestRender()
   if (toolName === 'select' && !active) {
     const hit = objectAt(stagePoint(event))
@@ -711,7 +705,6 @@ canvas.addEventListener('pointercancel', endPointer)
 canvas.addEventListener('pointerleave', () => {
   hideCursor()
   brushPoint = null
-  showCornersOnTable()
   surface.requestRender()
 })
 // The right button moves the view.
@@ -796,7 +789,7 @@ let cursorFrameQueued = false
 let cursorIdleTimer = null
 
 function moveCursor(event) {
-  if (!showCursor || calibrating || auto) return
+  if (!showCursor || calibrating || paperMeasure) return
   cursorPoint = toImagePoint(event)
   clearTimeout(cursorIdleTimer)
   cursorIdleTimer = setTimeout(hideCursor, CURSOR_IDLE_MS)
@@ -831,19 +824,13 @@ cornerEditor.setCorners(cameraCorners)
 function setCameraCorners(corners) {
   cameraCorners = corners
   send({ type: 'camera-corners', corners })
-  // With a measured mapping, the projector's corners are simply where these land.
-  const projected = measuredMatrix && corners.map((point) => applyHomography(measuredMatrix, point))
-  if (projected?.every(Boolean)) send({ type: 'projector-corners', corners: projected })
   updateCalibrationStatus()
   surface.requestRender()
 }
 
-const HINT_MANUAL =
+const HINT_CALIBRATE =
   'First drag the numbered corners in the projector window onto the table corners. Then drag the corners ' +
-  'here onto the same table corners: the projected numbers show which is which.'
-const HINT_FINE_TUNE =
-  'Check on the table that the projected grid lines up with the table. Drag a corner here if it needs ' +
-  'adjusting, then click Done.'
+  'here onto the same table corners: the projected numbers show which is which. Click Done when they match.'
 
 function showCalibrationHint(text) {
   calibrationHint.hidden = !text
@@ -852,11 +839,10 @@ function showCalibrationHint(text) {
 
 function setCalibrating(on) {
   calibrating = on
-  if (!on) measuredMatrix = null
   calibrateButton.setAttribute('aria-pressed', String(on))
-  calibrateButton.querySelector('.label').textContent = on ? 'Done' : 'Adjust by hand'
-  resetCornersButton.hidden = !on || measuredMatrix !== null
-  showCalibrationHint(on ? (measuredMatrix ? HINT_FINE_TUNE : HINT_MANUAL) : null)
+  calibrateButton.querySelector('.label').textContent = on ? 'Done' : 'Calibrate'
+  resetCornersButton.hidden = !on
+  showCalibrationHint(on ? HINT_CALIBRATE : null)
   cornerEditor.setVisible(on)
   if (on) {
     hideCursor()
@@ -868,7 +854,7 @@ function setCalibrating(on) {
 }
 
 calibrateButton.addEventListener('click', () => {
-  stopAuto()
+  stopPaperMeasure()
   setCalibrating(!calibrating)
   announceCalibrating()
 })
@@ -880,130 +866,17 @@ resetCornersButton.addEventListener('click', () => {
   setCameraCorners(corners)
 })
 
-// --- Automatic calibration ---------------------------------------------------------
-
-const autoButton = document.querySelector('#auto-calibrate')
-// In screen pixels.
-const CLICKED_CORNER_RADIUS = 8
-// Dots that show on the table where the pointer and the clicked corners are.
-const POINTER_DOT_RADIUS = 0.006
-// Closer than this (0–1) to a corner already placed is an accidental double click.
-const MIN_CORNER_DISTANCE = 0.02
-
-function setAuto(state) {
-  auto = state
-  // The A4 step is optional, so during auto calibration it can be skipped.
-  const label = !state ? 'Auto calibrate' : state.phase === 'paper' && state.matrix ? 'Skip' : 'Cancel'
-  autoButton.querySelector('.label').textContent = label
-  updateCalibrationStatus()
-  surface.requestRender()
-}
-
-// Skip the optional A4 step, or stop anything else that's running.
-function skipOrStopAuto() {
-  if (auto?.phase === 'paper' && auto.matrix) finishPaper(null)
-  else stopAuto()
-}
-
-function stopAuto() {
-  if (!auto) return
-  auto.controller?.abort()
-  setAuto(null)
-  setDots(null)
-  showCalibrationHint(null)
-}
-
-async function startAuto() {
-  setCalibrating(false)
-  announceCalibrating()
-  hideCursor()
-  resetView()
-  const controller = new AbortController()
-  setAuto({ phase: 'measuring', controller })
-  showCalibrationHint('Keep the table clear and the camera still…')
-  try {
-    const { matrix, used, total } = await measureProjector(video, controller.signal, (dot, dots) => {
-      showCalibrationHint(`Keep the table clear and the camera still. Measuring dot ${dot} of ${dots}…`)
-    })
-    setAuto({ phase: 'corners', matrix, points: [] })
-    showCalibrationHint(
-      `Measured ${used} of ${total} dots. Now click the four corners of the table in the camera image. ` +
-        'A dot on the table follows the pointer, so you can see that it lands in the right place.',
-    )
-  } catch (error) {
-    if (controller.signal.aborted) return
-    setAuto(null)
-    setDots(null)
-    showCalibrationHint(error.message)
-  }
-}
-
-autoButton.addEventListener('click', () => {
-  if (auto) skipOrStopAuto()
-  else startAuto()
-})
-
-function showCornersOnTable() {
-  if (!auto?.matrix || !auto.points) return
-  const points = brushPoint ? [...auto.points, brushPoint] : auto.points
-  const dots = points.map((point) => applyHomography(auto.matrix, point)).filter(Boolean)
-  setDots(dots, POINTER_DOT_RADIUS)
-}
-
-// A clicked corner of the table or of the A4 sheet.
-function addClickedCorner(point) {
-  const distanceTo = ([x, y]) => Math.hypot(x - point[0], y - point[1])
-  if (auto.points.some((placed) => distanceTo(placed) < MIN_CORNER_DISTANCE)) return
-  auto.points.push(point)
-  showCornersOnTable()
-  surface.requestRender()
-  if (auto.points.length < 4) return
-  if (auto.phase === 'corners') finishTableCorners()
-  else finishPaper(sortCorners(auto.points))
-}
-
-// Corner 1 is top-left in the camera image, then clockwise, whatever order they were clicked in.
-function sortCorners(points) {
-  const centerX = points.reduce((sum, [x]) => sum + x, 0) / points.length
-  const centerY = points.reduce((sum, [, y]) => sum + y, 0) / points.length
-  const clockwise = points.toSorted((a, b) => Math.atan2(a[1] - centerY, a[0] - centerX) - Math.atan2(b[1] - centerY, b[0] - centerX))
-  const sums = clockwise.map(([x, y]) => x + y)
-  const first = sums.indexOf(Math.min(...sums))
-  return [...clockwise.slice(first), ...clockwise.slice(0, first)]
-}
-
-function finishTableCorners() {
-  const { matrix, points } = auto
-  const corners = sortCorners(points)
-  if (!corners.every((point) => applyHomography(matrix, point))) {
-    auto.points = []
-    showCalibrationHint('Those corners can\'t be reached by the projector. Click the four table corners again.')
-    showCornersOnTable()
-    surface.requestRender()
-    return
-  }
-  // Next, the optional A4 step.
-  setAuto({ phase: 'paper', matrix, tableCorners: corners, points: [] })
-  showCalibrationHint(HINT_PAPER + ' Click Skip to keep the current shape.')
-  showCornersOnTable()
-}
-
-function completeAutoCalibration(matrix, corners) {
-  setAuto(null)
-  setDots(null)
-  measuredMatrix = matrix
-  cornerEditor.setCorners(corners)
-  saveCorners(CAMERA_CORNERS_KEY, corners)
-  setCameraCorners(corners)
-  setCalibrating(true)
-  announceCalibrating()
-}
-
 // --- Measuring the table's shape with A4 -------------------------------------------
 
+const measurePaperButton = document.querySelector('#measure-paper')
+// In screen pixels.
+const CLICKED_CORNER_RADIUS = 8
+// Closer than this (0–1) to a corner already placed is an accidental double click.
+const MIN_CORNER_DISTANCE = 0.02
 const HINT_PAPER =
-  'Optional: lay a sheet of A4 flat on the table, long side left–right in the camera image, and click its ' +
-  "four corners. This measures the table's shape, so pictures and text keep their proportions."
+  'Lay a sheet of A4 flat on the table, long side left–right in the camera image, and click its four ' +
+  "corners. This measures the table's shape, so pictures and text keep their proportions. Press Esc to cancel."
+
 const tableShapeNote = document.querySelector('#table-shape')
 
 function updateTableShapeNote() {
@@ -1022,45 +895,70 @@ function setTableShape(aspect) {
   surface.requestRender()
 }
 
-// `paper`: the sheet's corners in the camera image, sorted, or null to skip.
-function finishPaper(paper) {
-  const { matrix, tableCorners } = auto
-  if (paper) {
-    const cameraToTable = homography(tableCorners, DEFAULT_CORNERS)
-    const onTable = cameraToTable && paper.map((point) => applyHomography(cameraToTable, point))
-    const result = onTable?.every(Boolean) && tableAspectFromPaper(onTable)
-    if (!result) {
-      auto.points = []
-      showCalibrationHint("That doesn't look like an A4 sheet lying flat on the table. Click its four corners again.")
-      showCornersOnTable()
-      surface.requestRender()
-      return
-    }
-    setTableShape(result.aspect)
-  }
-  if (matrix) {
-    completeAutoCalibration(matrix, tableCorners)
-  } else {
-    setAuto(null)
-    showCalibrationHint(null)
-    if (paper) showNotice(`Table shape measured: ${tableAspect().toFixed(2)} : 1.`)
-  }
+function setPaperMeasure(state) {
+  paperMeasure = state
+  measurePaperButton.querySelector('.label').textContent = state ? 'Cancel' : 'Measure with A4'
+  updateCalibrationStatus()
+  surface.requestRender()
 }
 
-// Measuring again later, without the dots.
-document.querySelector('#measure-paper').addEventListener('click', () => {
+function stopPaperMeasure() {
+  if (!paperMeasure) return
+  setPaperMeasure(null)
+  showCalibrationHint(null)
+}
+
+function addPaperCorner(point) {
+  const distanceTo = ([x, y]) => Math.hypot(x - point[0], y - point[1])
+  if (paperMeasure.points.some((placed) => distanceTo(placed) < MIN_CORNER_DISTANCE)) return
+  paperMeasure.points.push(point)
+  surface.requestRender()
+  if (paperMeasure.points.length === 4) finishPaper(sortCorners(paperMeasure.points))
+}
+
+// Top-left in the camera image first, then clockwise, whatever order they were clicked in.
+function sortCorners(points) {
+  const centerX = points.reduce((sum, [x]) => sum + x, 0) / points.length
+  const centerY = points.reduce((sum, [, y]) => sum + y, 0) / points.length
+  const clockwise = points.toSorted((a, b) => Math.atan2(a[1] - centerY, a[0] - centerX) - Math.atan2(b[1] - centerY, b[0] - centerX))
+  const sums = clockwise.map(([x, y]) => x + y)
+  const first = sums.indexOf(Math.min(...sums))
+  return [...clockwise.slice(first), ...clockwise.slice(0, first)]
+}
+
+// `paper`: the sheet's corners in the camera image, sorted.
+function finishPaper(paper) {
+  const cameraToTable = homography(paperMeasure.tableCorners, DEFAULT_CORNERS)
+  const onTable = cameraToTable && paper.map((point) => applyHomography(cameraToTable, point))
+  const result = onTable?.every(Boolean) && tableAspectFromPaper(onTable)
+  if (!result) {
+    paperMeasure.points = []
+    showCalibrationHint("That doesn't look like an A4 sheet lying flat on the table. Click its four corners again.")
+    surface.requestRender()
+    return
+  }
+  setTableShape(result.aspect)
+  setPaperMeasure(null)
+  showCalibrationHint(null)
+  showNotice(`Table shape measured: ${tableAspect().toFixed(2)} : 1.`)
+}
+
+measurePaperButton.addEventListener('click', () => {
+  if (paperMeasure) {
+    stopPaperMeasure()
+    return
+  }
   if (!isCalibrated()) {
     showNotice('Calibrate first, so the table corners are known.')
     return
   }
-  stopAuto()
   if (calibrating) {
     setCalibrating(false)
     announceCalibrating()
   }
   hideCursor()
-  setAuto({ phase: 'paper', matrix: null, tableCorners: copyCorners(cameraCorners), points: [] })
-  showCalibrationHint(HINT_PAPER.replace('Optional: l', 'L') + ' Press Esc to cancel.')
+  setPaperMeasure({ tableCorners: copyCorners(cameraCorners), points: [] })
+  showCalibrationHint(HINT_PAPER)
 })
 
 // --- Toolbar -----------------------------------------------------------------------
@@ -1356,7 +1254,7 @@ window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
 
   if (event.key === 'Escape') {
-    if (auto) skipOrStopAuto()
+    if (paperMeasure) stopPaperMeasure()
     else if (selectedId) selectObject(null)
     else setSetupOpen(false)
     return
@@ -1420,11 +1318,11 @@ personCameraSelect.addEventListener('change', () => saveSetting(PERSON_CAMERA_KE
 const NOTICE_MS = 5000
 let noticeTimer = null
 function showNotice(text) {
-  if (calibrating || auto) return
+  if (calibrating || paperMeasure) return
   showCalibrationHint(text)
   clearTimeout(noticeTimer)
   noticeTimer = setTimeout(() => {
-    if (!calibrating && !auto) showCalibrationHint(null)
+    if (!calibrating && !paperMeasure) showCalibrationHint(null)
   }, NOTICE_MS)
 }
 

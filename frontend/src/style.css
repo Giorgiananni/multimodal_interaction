@@ -759,8 +759,7 @@ body {
   translate: -50% -50%;
 }
 
-/* Nothing but the dots while measuring, and only the grid while calibrating. */
-html.measuring .media-layer,
+/* Only the grid while calibrating. */
 html.calibrating .media-layer {
   display: none;
 }
@@ -792,12 +791,10 @@ html.calibrating .hint {
   color: #fff;
 }
 
-html:fullscreen:not(.calibrating) .hint,
-html.measuring .hint {
+html:fullscreen:not(.calibrating) .hint {
   display: none;
 }
 
-html:fullscreen:not(.calibrating),
-html.measuring {
+html:fullscreen:not(.calibrating) {
   cursor: none;
 }

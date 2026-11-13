@@ -41,7 +41,7 @@ The tools are on the left. The row above the image holds the current tool's sett
 | [ and ] | Thinner or thicker line |
 | Hold Space and drag | Move the view with any tool |
 | Ctrl+Z | Undo |
-| Esc | Deselect, close Setup, or cancel automatic calibration |
+| Esc | Deselect, close Setup, or cancel measuring with A4 |
 
 ## Pictures and camera on the table
 
@@ -58,7 +58,7 @@ The tools are on the left. The row above the image holds the current tool's sett
 
 Objects are placed on the table itself, so they stay rectangular and in proportion on the real table whatever angle the camera sees it from. Drawings go on top of them.
 
-To keep proportions right, the app needs the table's shape. It's assumed to be 120 × 80 cm until it's measured with a sheet of A4 (see Calibrate). Only the shape is measured, not the size, so text sizes treat the table as 120 cm wide.
+To keep proportions right, the app needs the table's shape. It's assumed to be 120 × 80 cm until it's measured with a sheet of A4 (see Table shape under Calibrate). Only the shape is measured, not the size, so text sizes treat the table as 120 cm wide.
 
 **Show on laptop** is off by default, so you see the object the way the table camera sees it. Turn it on to see it sharp over the camera image.
 
@@ -92,22 +92,18 @@ The panel's **Connection** section shows live frame rate, resolution and network
 
 Do this once per setup, and again whenever the projector, camera or table moves.
 
-### Automatic
-
-1. Put the projector window on the projector and press **F** for full screen. Keep the table clear and the camera still.
-2. In **Setup**, click **Auto calibrate**. The projector flashes 12 dots, one at a time, and the camera finds them. Dots that miss the table are left out, but at least 6 must land on it.
-3. Click the four table corners in the camera image, in any order. A small dot on the table follows the pointer, so you can check it lands in the right place. Scrolling zooms in for a more exact click.
-4. Optional: lay a sheet of A4 flat on the table, with its long side left–right in the camera image, and click its four corners. This measures the table's shape (width : depth), so pictures and text keep their proportions. Click **Skip** (or press Esc) to keep the current shape. To measure again later, use **Measure with A4** in Setup.
-5. The table shows a grid. If it's slightly off, drag a corner in the remote view, then click **Done**.
-
-If it can't find enough dots, dim the room and check that the camera sees the projected picture.
-
-### By hand
-
-1. In **Setup**, click **Adjust by hand** (or press **C** in the projector window). Both windows show four numbered corners and a grid.
+1. In **Setup**, click **Calibrate** (or press **C** in the projector window). Both windows show four numbered corners and a grid.
 2. **Projector window:** drag corners 1–4 onto the table corners. Corner 1 is the corner that looks top-left in the camera image, then go clockwise. Click a corner and use the arrow keys to fine-tune (Shift moves 10× further). **R** resets.
 3. **Remote view:** you now see the projected numbers on the table in the camera image. Drag each numbered corner onto the matching one.
 4. Click **Done** (or press **C**) to finish. The corners are saved in the browser.
+
+### Table shape
+
+Pictures and text need the table's shape (width : depth) to keep their proportions. It's assumed to be 120 × 80 cm until it's measured:
+
+1. Calibrate first.
+2. Lay a sheet of A4 flat on the table, with its long side left–right in the camera image.
+3. In **Setup**, click **Measure with A4** and click the sheet's four corners in the camera image, in any order. Esc cancels.
 
 Lines are only drawn inside the table. The camera can look at the table from an angle; the corners take care of the perspective.
 
@@ -121,7 +117,6 @@ src/objects.js                     pictures and camera on the table: data, geome
 src/media.js                       shows objects warped onto the table (CSS matrix3d)
 src/icons.js                       the few Lucide icons the remote view uses
 src/calibration.js                 corners, perspective transform, grid, draggable corner handles
-src/auto-calibration.js            measures the camera-to-projector mapping with projected dots
 camera.html / src/camera.js        runs on the phone: captures, streams, applies camera settings
 src/phone-viewer.js                laptop side of the phone connection
 src/phone-panel.js                 phone camera controls in the remote view
