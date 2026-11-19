@@ -14,17 +14,25 @@
         <button class="status-item" id="status-camera" type="button" data-state="warn"><span class="label">Camera</span></button>
         <button class="status-item" id="status-projector" type="button" data-state="warn"><span class="label">Projector</span></button>
         <button class="status-item" id="status-calibration" type="button" data-state="warn"><span class="label">Calibration</span></button>
+        <button class="status-item" id="status-vibration" type="button" data-state="warn"><span class="label">Vibration</span></button>
       </div>
       <button class="button" id="setup-toggle" type="button" aria-expanded="false" aria-controls="setup" data-icon="settings"><span class="label">Setup</span></button>
     </header>
 
     <div class="workspace">
       <nav class="rail" aria-label="Tools">
-        <div class="rail-group" id="tools"></div>
-        <div class="rail-group">
-          <button class="rail-button" id="add-image" type="button" title="Add a picture (or drop or paste one on the image)" data-icon="image-plus"><span class="label">Picture</span></button>
-          <button class="rail-button" id="add-camera" type="button" title="Show your camera on the table" data-icon="video"><span class="label">Camera</span></button>
-          <input id="image-file" type="file" accept="image/*" multiple hidden />
+        <div class="rail-sections" id="tools">
+          <div class="rail-group" data-tools="select pan" aria-label="Select and move"></div>
+          <div class="rail-group" data-tools="pen highlighter fading eraser" aria-label="Draw"></div>
+          <div class="rail-group" data-tools="text" aria-label="Add to the table">
+            <button class="rail-button" id="add-image" type="button" title="Add a picture (or drop or paste one on the image)" data-icon="image-plus"><span class="label">Picture</span></button>
+            <button class="rail-button" id="add-camera" type="button" title="Show your camera on the table" data-icon="video"><span class="label">Camera</span></button>
+            <input id="image-file" type="file" accept="image/*" multiple hidden />
+          </div>
+        </div>
+        <div class="rail-group" aria-label="Get attention">
+          <button class="rail-button" id="vibrate-hold" type="button" title="Vibrates the shoulder device while you hold it" data-icon="vibrate"><span class="label">Tap</span></button>
+          <button class="rail-button" id="vibrate-patterns" type="button" title="Play a vibration pattern" aria-haspopup="menu" aria-expanded="false" aria-controls="pattern-menu" data-icon="activity"><span class="label">Patterns</span></button>
         </div>
         <span class="spacer"></span>
         <div class="rail-group">
@@ -107,8 +115,14 @@
           <p class="setup-note">Shown on the table when you click Camera in the tools.</p>
           <select id="person-camera" aria-label="Your camera"></select>
         </section>
+        <section class="setup-step">
+          <h3>Vibration device</h3>
+          <select id="vibration-device" aria-label="Vibration device"></select>
+          <p class="setup-note" id="vibration-note"></p>
+        </section>
       </aside>
     </div>
+    <div class="pattern-menu" id="pattern-menu" role="menu" aria-label="Vibration patterns" hidden></div>
     <script type="module" src="/src/remote.js"></script>
   </body>
 </html>

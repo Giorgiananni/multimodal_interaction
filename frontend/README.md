@@ -74,6 +74,31 @@ The zoom is digital and only affects the laptop view. The table is unchanged, an
 - Move the view by dragging with the right mouse button, holding Space, or with the **Move view** tool.
 - **Fit** goes back to the whole image. Calibrating resets it too.
 
+## Vibration
+
+The remote person can get the attention of someone at the table through a vibrating M5Core2 on their shoulder. The tools on the left have:
+
+- **Tap:** vibrates while you hold the button down, and stops when you let go (also if the pointer slides off, or the window loses focus).
+- **Patterns:** plays one of the device's patterns: Short, Long, Double, Triple or Strong. The device shows a word for each on its screen ("hello" … "URGENT").
+
+The top bar shows **Vibration on** when the device is connected. Otherwise it says whether the device or the broker is missing, and so do the buttons when you press them. Setup has the device list.
+
+### Setting it up
+
+The page and the device talk through Mosquitto, an MQTT broker running on this laptop.
+
+1. Install Mosquitto: https://mosquitto.org/download/. `npm run dev` starts and stops it, with the settings in `mosquitto.conf`. If it's installed elsewhere, set `MOSQUITTO_PATH`.
+2. If the Mosquitto Windows service is running, stop it (`Stop-Service mosquitto` in an admin PowerShell). Otherwise it shares port 1883 with ours on this laptop, which makes problems hard to follow.
+3. Put the laptop and the M5Core2 on the same Wi-Fi. A phone hotspot works best.
+4. In `remote_multiplebuttons.ino`, set `WIFI_SSID`, `WIFI_PASS` and `MQTT_HOST` (this laptop's IP address on that Wi-Fi), and upload it to the M5Core2. With the laptop's own Windows mobile hotspot, `MQTT_HOST` is always `192.168.137.1`.
+5. If the device stays offline, allow port 1883 through Windows Firewall (admin PowerShell):
+
+   ```powershell
+   netsh advfirewall firewall add rule name="Mosquitto MQTT" dir=in action=allow protocol=TCP localport=1883 profile=any
+   ```
+
+The page reaches Mosquitto through the dev server (at `/mqtt`), so it also works over HTTPS. The device connects to port 1883 directly. The messages are the same as in Giorgia's original version: `vibration/core2-01/trigger` gets a pattern name, or `down` and `up` for Tap, and the device reports `online` or `offline` on `vibration/core2-01/status`.
+
 ## Phone camera
 
 The phone streams its camera to the laptop over Wi-Fi, and the laptop controls it.
@@ -116,6 +141,9 @@ src/strokes.js                     stroke data, applying messages, drawing to a 
 src/objects.js                     pictures and camera on the table: data, geometry, messages
 src/media.js                       shows objects warped onto the table (CSS matrix3d)
 src/icons.js                       the few Lucide icons the remote view uses
+src/vibration.js                   vibration device: MQTT connection, patterns, hold
+server/mosquitto.js                starts Mosquitto with the dev server
+mosquitto.conf                     Mosquitto settings: 1883 for the device, 9001 for the page
 src/calibration.js                 corners, perspective transform, grid, draggable corner handles
 camera.html / src/camera.js        runs on the phone: captures, streams, applies camera settings
 src/phone-viewer.js                laptop side of the phone connection

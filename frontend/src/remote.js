@@ -12,6 +12,7 @@ import {
 import { onMessage, send } from './channel.js'
 import { fillIcons, icon } from './icons.js'
 import { createMediaLayer, openCamera } from './media.js'
+import { DEVICES, PATTERNS, connectVibration } from './vibration.js'
 import {
   MAX_WIDTH,
   MIN_WIDTH,
@@ -1053,7 +1054,11 @@ const toolButtons = Object.entries(TOOLS).map(([name, { label }]) => {
   button.addEventListener('click', () => selectTool(name))
   return button
 })
-document.querySelector('#tools').append(...toolButtons)
+// Each rail group lists its tools; they go first in the group, before any other buttons in it.
+for (const group of document.querySelectorAll('#tools [data-tools]')) {
+  const names = group.dataset.tools.split(' ')
+  group.prepend(...names.map((name) => toolButtons.find((button) => button.dataset.tool === name)))
+}
 
 function selectTool(name) {
   if (name !== 'text') commitTextEditor()
@@ -1254,7 +1259,10 @@ window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
 
   if (event.key === 'Escape') {
-    if (paperMeasure) stopPaperMeasure()
+    if (!patternMenu.hidden) {
+      setPatternMenuOpen(false)
+      patternsButton.focus()
+    } else if (paperMeasure) stopPaperMeasure()
     else if (selectedId) selectObject(null)
     else setSetupOpen(false)
     return
@@ -1404,6 +1412,121 @@ window.addEventListener('paste', (event) => {
   if (!files.length || isTyping(event.target)) return
   event.preventDefault()
   addImages(files, [0.5, 0.5])
+})
+
+// --- Vibration ---------------------------------------------------------------------
+//
+// Tap vibrates the shoulder device while it's held down; Patterns plays one of the
+// patterns the device knows. See vibration.js.
+
+const vibrationStatus = document.querySelector('#status-vibration')
+const vibrationNote = document.querySelector('#vibration-note')
+const vibrationDeviceSelect = document.querySelector('#vibration-device')
+const holdButton = document.querySelector('#vibrate-hold')
+const patternsButton = document.querySelector('#vibrate-patterns')
+const patternMenu = document.querySelector('#pattern-menu')
+const VIBRATION_DEVICE_KEY = 'vibrationDevice'
+
+const VIBRATION_STATES = {
+  online: ['ok', 'Vibration on', 'The device is connected.'],
+  offline: [
+    'warn',
+    'Vibration offline',
+    'Mosquitto is running, but the device isn\'t connected. Check that it\'s on the same Wi-Fi as this laptop and that MQTT_HOST in its sketch is this laptop\'s IP address.',
+  ],
+  'no-broker': [
+    'warn',
+    'No vibration broker',
+    'Mosquitto isn\'t reachable. Install it (see the README) and restart npm run dev. If its Windows service is running, stop it first.',
+  ],
+}
+
+function showVibrationState(state) {
+  const [look, text, note] = VIBRATION_STATES[state]
+  setStatus(vibrationStatus, look, text)
+  vibrationNote.textContent = note
+  holdButton.classList.toggle('unavailable', state !== 'online')
+  patternsButton.classList.toggle('unavailable', state !== 'online')
+  // A message about the device being unreachable is out of date once it's back.
+  if (state === 'online' && vibrationNoticeShown && !calibrating && !paperMeasure) showCalibrationHint(null)
+  vibrationNoticeShown = false
+}
+
+let vibrationNoticeShown = false
+
+const vibration = connectVibration({ onChange: showVibrationState })
+vibrationStatus.addEventListener('click', () => setSetupOpen(true))
+
+vibrationDeviceSelect.replaceChildren(...DEVICES.map((id) => new Option(id, id)))
+const savedVibrationDevice = loadSetting(VIBRATION_DEVICE_KEY)
+if (DEVICES.includes(savedVibrationDevice)) {
+  vibrationDeviceSelect.value = savedVibrationDevice
+  vibration.setDevice(savedVibrationDevice)
+}
+vibrationDeviceSelect.addEventListener('change', () => {
+  vibration.setDevice(vibrationDeviceSelect.value)
+  saveSetting(VIBRATION_DEVICE_KEY, vibrationDeviceSelect.value)
+})
+
+function explainVibrationUnavailable() {
+  showNotice(`${VIBRATION_STATES[vibration.state][1]}. ${VIBRATION_STATES[vibration.state][2]}`)
+  vibrationNoticeShown = true
+}
+
+// Hold to vibrate. Pointer capture keeps it held even if the pointer slides off the button,
+// and anything that ends the press stops the motor.
+holdButton.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return
+  holdButton.setPointerCapture(event.pointerId)
+  if (!vibration.hold(true)) {
+    explainVibrationUnavailable()
+    return
+  }
+  holdButton.setAttribute('aria-pressed', 'true')
+})
+function releaseHold() {
+  vibration.hold(false)
+  holdButton.setAttribute('aria-pressed', 'false')
+}
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) holdButton.addEventListener(type, releaseHold)
+holdButton.addEventListener('contextmenu', (event) => event.preventDefault())
+
+patternMenu.replaceChildren(
+  ...PATTERNS.map(({ name, label, text }) => {
+    const item = document.createElement('button')
+    item.type = 'button'
+    item.className = 'pattern-item'
+    item.setAttribute('role', 'menuitem')
+    item.dataset.pattern = name
+    item.innerHTML = '<span class="pattern-label"></span><span class="pattern-text"></span>'
+    item.querySelector('.pattern-label').textContent = label
+    item.querySelector('.pattern-text').textContent = `“${text}” on its screen`
+    return item
+  }),
+)
+
+function setPatternMenuOpen(open) {
+  patternMenu.hidden = !open
+  patternsButton.setAttribute('aria-expanded', String(open))
+  if (!open) return
+  // Next to the button, kept inside the window.
+  const rect = patternsButton.getBoundingClientRect()
+  patternMenu.style.left = `${rect.right + 6}px`
+  patternMenu.style.top = `${Math.min(rect.top, window.innerHeight - patternMenu.offsetHeight - 8)}px`
+  patternMenu.querySelector('button')?.focus()
+}
+
+patternsButton.addEventListener('click', () => setPatternMenuOpen(patternMenu.hidden))
+patternMenu.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-pattern]')
+  if (!item) return
+  setPatternMenuOpen(false)
+  if (!vibration.vibrate(item.dataset.pattern)) explainVibrationUnavailable()
+})
+document.addEventListener('pointerdown', (event) => {
+  if (!patternMenu.hidden && !patternMenu.contains(event.target) && !patternsButton.contains(event.target)) {
+    setPatternMenuOpen(false)
+  }
 })
 
 // --- Camera ------------------------------------------------------------------------
