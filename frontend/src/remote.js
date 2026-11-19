@@ -12,6 +12,7 @@ import {
 import { onMessage, send } from './channel.js'
 import { fillIcons, icon } from './icons.js'
 import { createMediaLayer, openCamera } from './media.js'
+import { DEFAULT_VOLUME, SOUNDS, connectSound } from './sound.js'
 import { DEVICES, PATTERNS, connectVibration } from './vibration.js'
 import {
   MAX_WIDTH,
@@ -445,6 +446,8 @@ canvas.addEventListener('pointerdown', (event) => {
   active = { pointerId: event.pointerId, id: crypto.randomUUID() }
   undoStack.push({ type: 'stroke', id: active.id })
   dispatch({ type: 'begin', id: active.id, color, width, opacity, fades, erases, point: toImagePoint(event) })
+  // Loops this tool's sound at the table until the stroke ends.
+  sound.startDrawing(drawingSound(toolName))
 })
 
 // --- Selecting and changing objects ------------------------------------------------
@@ -696,7 +699,10 @@ canvas.addEventListener('pointermove', (event) => {
 function endPointer(event) {
   if (!active || event.pointerId !== active.pointerId) return
   if (active.gesture) endObjectGesture()
-  else if (!active.panning) dispatch({ type: 'end', id: active.id })
+  else if (!active.panning) {
+    dispatch({ type: 'end', id: active.id })
+    sound.stopDrawing()
+  }
   active = null
   surface.requestRender()
 }
@@ -1259,9 +1265,8 @@ window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
 
   if (event.key === 'Escape') {
-    if (!patternMenu.hidden) {
-      setPatternMenuOpen(false)
-      patternsButton.focus()
+    if (closeRailMenu()) {
+      // A menu was open: that's all Esc does.
     } else if (paperMeasure) stopPaperMeasure()
     else if (selectedId) selectObject(null)
     else setSetupOpen(false)
@@ -1414,6 +1419,54 @@ window.addEventListener('paste', (event) => {
   addImages(files, [0.5, 0.5])
 })
 
+// --- Menus beside the rail -----------------------------------------------------------
+//
+// Patterns and Sound open a menu next to their button. Esc or a click elsewhere closes it.
+
+const railMenus = []
+
+function railMenu(button, menu) {
+  function setOpen(open) {
+    if (open) for (const other of railMenus) if (other.menu !== menu) other.setOpen(false)
+    menu.hidden = !open
+    button.setAttribute('aria-expanded', String(open))
+    if (!open) return
+    // Next to the button, kept inside the window.
+    const rect = button.getBoundingClientRect()
+    menu.style.left = `${rect.right + 6}px`
+    menu.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - menu.offsetHeight - 8))}px`
+    menu.querySelector('button')?.focus()
+  }
+  button.addEventListener('click', () => setOpen(menu.hidden))
+  document.addEventListener('pointerdown', (event) => {
+    if (!menu.hidden && !menu.contains(event.target) && !button.contains(event.target)) setOpen(false)
+  })
+  railMenus.push({ button, menu, setOpen })
+  return setOpen
+}
+
+// Closes whichever menu is open. Returns false if none was.
+function closeRailMenu() {
+  const open = railMenus.find(({ menu }) => !menu.hidden)
+  if (!open) return false
+  open.setOpen(false)
+  open.button.focus()
+  return true
+}
+
+function menuItem({ label, text = '', data }) {
+  const item = document.createElement('button')
+  item.type = 'button'
+  item.className = 'pattern-item'
+  item.setAttribute('role', 'menuitem')
+  Object.assign(item.dataset, data)
+  item.innerHTML = '<span class="pattern-label"></span><span class="pattern-text"></span>'
+  item.querySelector('.pattern-label').textContent = label
+  item.querySelector('.pattern-text').textContent = text
+  if (!text) item.querySelector('.pattern-text').remove()
+  return item
+}
+
 // --- Vibration ---------------------------------------------------------------------
 //
 // Tap vibrates the shoulder device while it's held down; Patterns plays one of the
@@ -1505,28 +1558,108 @@ patternMenu.replaceChildren(
   }),
 )
 
-function setPatternMenuOpen(open) {
-  patternMenu.hidden = !open
-  patternsButton.setAttribute('aria-expanded', String(open))
-  if (!open) return
-  // Next to the button, kept inside the window.
-  const rect = patternsButton.getBoundingClientRect()
-  patternMenu.style.left = `${rect.right + 6}px`
-  patternMenu.style.top = `${Math.min(rect.top, window.innerHeight - patternMenu.offsetHeight - 8)}px`
-  patternMenu.querySelector('button')?.focus()
-}
-
-patternsButton.addEventListener('click', () => setPatternMenuOpen(patternMenu.hidden))
+const setPatternMenuOpen = railMenu(patternsButton, patternMenu)
 patternMenu.addEventListener('click', (event) => {
   const item = event.target.closest('[data-pattern]')
   if (!item) return
   setPatternMenuOpen(false)
   if (!vibration.vibrate(item.dataset.pattern)) explainVibrationUnavailable()
 })
-document.addEventListener('pointerdown', (event) => {
-  if (!patternMenu.hidden && !patternMenu.contains(event.target) && !patternsButton.contains(event.target)) {
-    setPatternMenuOpen(false)
-  }
+
+// --- Sound -------------------------------------------------------------------------
+//
+// Sound plays on the Arduino Uno + DFPlayer at the table. The Sound menu plays one of the
+// sounds; while the remote person draws, a sound loops. See sound.js.
+
+const soundStatus = document.querySelector('#status-sound')
+const soundNote = document.querySelector('#sound-note')
+const soundButton = document.querySelector('#sound-button')
+const soundMenu = document.querySelector('#sound-menu')
+const drawSoundSelect = document.querySelector('#draw-sound')
+const soundVolumeInput = document.querySelector('#sound-volume')
+const DRAW_SOUND_KEY = 'drawSound'
+const SOUND_VOLUME_KEY = 'soundVolume'
+
+const SOUND_STATES = {
+  online: ['ok', 'Sound on', 'The Arduino is connected and ready.'],
+  offline: [
+    'warn',
+    'Sound offline',
+    "Mosquitto is running, but the Arduino isn't ready. Check that it's plugged in by USB, that " +
+      "dfplayer_serial.ino is uploaded and the Arduino Serial Monitor is closed. The dev server's terminal " +
+      'shows what the bridge sees ([bridge] lines).',
+  ],
+  'no-broker': ['warn', 'No sound broker', "Mosquitto isn't reachable. Install it (see the README) and restart npm run dev."],
+}
+
+// Tools that loop a sound while drawing. `null` uses the "While drawing" choice in Setup;
+// put a track number here to give a tool its own sound.
+const DRAWING_SOUNDS = { pen: null, highlighter: null, fading: null, eraser: null }
+// On by default: sound 1.
+let drawSound = Number(loadSetting(DRAW_SOUND_KEY) ?? 1)
+
+function drawingSound(tool) {
+  if (!Object.hasOwn(DRAWING_SOUNDS, tool)) return 0
+  return DRAWING_SOUNDS[tool] ?? drawSound
+}
+
+let soundNoticeShown = false
+let lastSoundError = ''
+
+function showSoundState(state) {
+  const [look, text, note] = SOUND_STATES[state]
+  setStatus(soundStatus, look, text)
+  soundNote.textContent = lastSoundError ? `${note} Last error from the Arduino: ${lastSoundError}` : note
+  soundButton.classList.toggle('unavailable', state !== 'online')
+  if (state === 'online' && soundNoticeShown && !calibrating && !paperMeasure) showCalibrationHint(null)
+  soundNoticeShown = false
+}
+
+const sound = connectSound({
+  onChange: showSoundState,
+  onEvent(line) {
+    if (!line.startsWith('err')) return
+    lastSoundError = line.replace(/^err\s*/, '')
+    showSoundState(sound.state)
+  },
+})
+soundStatus.addEventListener('click', () => setSetupOpen(true))
+
+function explainSoundUnavailable() {
+  showNotice(`${SOUND_STATES[sound.state][1]}. ${SOUND_STATES[sound.state][2]}`)
+  soundNoticeShown = true
+}
+
+soundMenu.replaceChildren(
+  ...SOUNDS.map(({ track, label }) => menuItem({ label, text: `Plays once (track ${track})`, data: { track } })),
+  menuItem({ label: 'Stop', text: 'Stops whatever is playing', data: { command: 'stop' } }),
+)
+const setSoundMenuOpen = railMenu(soundButton, soundMenu)
+soundMenu.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-track], [data-command]')
+  if (!item) return
+  setSoundMenuOpen(false)
+  const ok = item.dataset.track ? sound.play(Number(item.dataset.track)) : sound.stop()
+  if (!ok) explainSoundUnavailable()
+})
+
+drawSoundSelect.replaceChildren(
+  new Option('Off', '0'),
+  ...SOUNDS.map(({ track, label }) => new Option(label, String(track))),
+)
+drawSoundSelect.value = String(drawSound)
+drawSoundSelect.addEventListener('change', () => {
+  drawSound = Number(drawSoundSelect.value)
+  saveSetting(DRAW_SOUND_KEY, String(drawSound))
+})
+
+const savedVolume = Number(loadSetting(SOUND_VOLUME_KEY))
+sound.setVolume(Number.isFinite(savedVolume) && loadSetting(SOUND_VOLUME_KEY) !== undefined ? savedVolume : DEFAULT_VOLUME)
+soundVolumeInput.value = String(sound.volume)
+// Sent when the slider is let go, so dragging doesn't flood the Arduino with commands.
+soundVolumeInput.addEventListener('change', () => {
+  sound.setVolume(Number(soundVolumeInput.value))
+  saveSetting(SOUND_VOLUME_KEY, String(sound.volume))
 })
 
 // --- Camera ------------------------------------------------------------------------

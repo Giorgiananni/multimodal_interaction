@@ -99,6 +99,27 @@ The page and the device talk through Mosquitto, an MQTT broker running on this l
 
 The page reaches Mosquitto through the dev server (at `/mqtt`), so it also works over HTTPS. The device connects to port 1883 directly. The messages are the same as in Giorgia's original version: `vibration/core2-01/trigger` gets a pattern name, or `down` and `up` for Tap, and the device reports `online` or `offline` on `vibration/core2-01/status`.
 
+## Sound
+
+An Arduino Uno with a DFPlayer Mini plays sounds at the table.
+
+- **Sound** in the tools on the left plays one of the 5 sounds once, or stops whatever is playing.
+- **While drawing:** a sound loops while the remote person draws with the pen, highlighter, fading ink or eraser. It stops 250 ms after the pen lifts, so lifting between letters doesn't stutter. It's on by default (Sound 1); Setup has the choice (or Off) and the volume.
+- To give a tool its own sound, put a track number for it in `DRAWING_SOUNDS` in `src/remote.js`.
+
+The top bar shows **Sound on** when the Arduino is ready. Otherwise it says what's missing, and Setup shows the last error the Arduino reported.
+
+### Setting it up
+
+1. Wire the DFPlayer as in `dfplayer_example` (DFPlayer TX to pin 10, RX to pin 11 through a 1 kΩ resistor). Put the sounds on the SD card as `0001.mp3`, `0002.mp3`, …
+2. Upload `dfplayer_serial` to the Uno (it needs the DFRobotDFPlayerMini library) and keep it plugged into the laptop by USB.
+3. Close the Arduino Serial Monitor: only one program can use the port.
+4. `npm run dev` also starts the bridge between Mosquitto and the Uno (`server/serial-bridge.js`). It finds the Uno by itself; to pick the port by hand, set `SERIAL_PORT=COM5`. Its messages in the dev server's terminal start with `[bridge]`.
+
+To test the sketch on its own, use the Serial Monitor at 9600 baud with Newline: `play 1`, `loop 1`, `stop`, `vol 15`. A `loop` stops after 1.5 s unless you keep typing `alive`: that's the safety stop if the page closes mid-stroke.
+
+The messages are Laufey's: the page sends `play 3`, `loop 2`, `alive`, `stop` or `vol 20` to `sound/uno-01/command`, the bridge passes every line from the Uno back on `sound/uno-01/event`, and `sound/uno-01/status` is `online` once the Uno is ready.
+
 ## Phone camera
 
 The phone streams its camera to the laptop over Wi-Fi, and the laptop controls it.
@@ -142,6 +163,8 @@ src/objects.js                     pictures and camera on the table: data, geome
 src/media.js                       shows objects warped onto the table (CSS matrix3d)
 src/icons.js                       the few Lucide icons the remote view uses
 src/vibration.js                   vibration device: MQTT connection, patterns, hold
+src/sound.js                       sound on the Arduino: play, stop, volume, loop while drawing
+server/serial-bridge.js            passes sound commands between Mosquitto and the Arduino over USB
 server/mosquitto.js                starts Mosquitto with the dev server
 mosquitto.conf                     Mosquitto settings: 1883 for the device, 9001 for the page
 src/calibration.js                 corners, perspective transform, grid, draggable corner handles

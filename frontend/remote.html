@@ -15,6 +15,7 @@
         <button class="status-item" id="status-projector" type="button" data-state="warn"><span class="label">Projector</span></button>
         <button class="status-item" id="status-calibration" type="button" data-state="warn"><span class="label">Calibration</span></button>
         <button class="status-item" id="status-vibration" type="button" data-state="warn"><span class="label">Vibration</span></button>
+        <button class="status-item" id="status-sound" type="button" data-state="warn"><span class="label">Sound</span></button>
       </div>
       <button class="button" id="setup-toggle" type="button" aria-expanded="false" aria-controls="setup" data-icon="settings"><span class="label">Setup</span></button>
     </header>
@@ -33,6 +34,7 @@
         <div class="rail-group" aria-label="Get attention">
           <button class="rail-button" id="vibrate-hold" type="button" title="Vibrates the shoulder device while you hold it" data-icon="vibrate"><span class="label">Tap</span></button>
           <button class="rail-button" id="vibrate-patterns" type="button" title="Play a vibration pattern" aria-haspopup="menu" aria-expanded="false" aria-controls="pattern-menu" data-icon="activity"><span class="label">Patterns</span></button>
+          <button class="rail-button" id="sound-button" type="button" title="Play a sound on the table" aria-haspopup="menu" aria-expanded="false" aria-controls="sound-menu" data-icon="volume-2"><span class="label">Sound</span></button>
         </div>
         <span class="spacer"></span>
         <div class="rail-group">
@@ -120,9 +122,16 @@
           <select id="vibration-device" aria-label="Vibration device"></select>
           <p class="setup-note" id="vibration-note"></p>
         </section>
+        <section class="setup-step">
+          <h3>Sound</h3>
+          <label class="setup-field">While drawing <select id="draw-sound" aria-label="Sound while drawing"></select></label>
+          <label class="slider setup-field">Volume <input id="sound-volume" type="range" min="0" max="30" step="1" /></label>
+          <p class="setup-note" id="sound-note"></p>
+        </section>
       </aside>
     </div>
     <div class="pattern-menu" id="pattern-menu" role="menu" aria-label="Vibration patterns" hidden></div>
+    <div class="pattern-menu" id="sound-menu" role="menu" aria-label="Sounds" hidden></div>
     <script type="module" src="/src/remote.js"></script>
   </body>
 </html>
