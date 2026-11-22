@@ -751,9 +751,12 @@ body {
   background: #fff;
 }
 
-/* The selected corner (the one the arrow keys move) gets a blue ring. */
+/* The selected corner (the one the arrow keys and clicks move) gets a blue ring. */
 .corner-handle:focus {
   outline: none;
+}
+
+.corner-handle.selected {
   box-shadow: 0 0 0 3px var(--accent);
 }
 

@@ -131,7 +131,7 @@ const HINTS = {
   normal: 'F or double-click: full screen · C: calibrate',
   calibrating:
     'Drag the numbered corners onto the table corners (1 = top-left in the camera image, then clockwise). ' +
-    'Click a corner and use the arrow keys to fine-tune · R: reset · C: done',
+    '1–4: select a corner, then click where it goes or use the arrow keys (Shift: 10×) · R: reset · C: done',
 }
 
 function setCalibrating(on) {
@@ -160,8 +160,15 @@ function toggleFullscreen() {
   else document.documentElement.requestFullscreen()
 }
 
+// A press anywhere on the picture moves the selected corner there.
+area.addEventListener('pointerdown', (event) => {
+  if (!calibrating || event.button !== 0 || event.target.closest('.corner-handle')) return
+  cornerEditor.placeSelected(event, area)
+})
+
 window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return
+  if (calibrating && cornerEditor.handleKey(event)) return
   const key = event.key.toLowerCase()
   if (key === 'f') toggleFullscreen()
   if (key === 'c') {

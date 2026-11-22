@@ -155,10 +155,13 @@ export function drawGrid(ctx, matrix, width, height, { divisions = 4, alpha = 1,
 
 // --- Draggable corner handles ------------------------------------------------------
 
-// Four numbered handles inside `container`. Drag them, or click one and fine-tune it
-// with the arrow keys (Shift moves 10× further).
-export function createCornerEditor(container, { onChange, onCommit }) {
+// Four numbered handles inside `container`. Drag them, or select one (click it, or press
+// 1–4) and then click where it goes or fine-tune it with the arrow keys (Shift moves 10×
+// further). The page passes its keys to handleKey() and its clicks to placeSelected().
+export function createCornerEditor(container, { onChange, onCommit, onSelect }) {
   let corners = copyCorners(DEFAULT_CORNERS)
+  // The corner that the arrow keys and clicks move (0–3), or null.
+  let selected = null
 
   const handles = corners.map((_, index) => {
     const handle = document.createElement('button')
@@ -170,31 +173,46 @@ export function createCornerEditor(container, { onChange, onCommit }) {
     handle.hidden = true
 
     handle.addEventListener('pointerdown', (event) => {
-      handle.setPointerCapture(event.pointerId)
-      handle.focus()
       event.preventDefault()
-    })
-    handle.addEventListener('pointermove', (event) => {
-      if (!handle.hasPointerCapture(event.pointerId)) return
-      const rect = container.getBoundingClientRect()
-      move(index, [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height])
-    })
-    handle.addEventListener('pointerup', () => onCommit(copyCorners(corners)))
-    handle.addEventListener('keydown', (event) => {
-      const step = event.shiftKey ? 10 : 1
-      const offsets = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
-      const offset = offsets[event.key]
-      if (!offset) return
-      event.preventDefault()
-      const rect = container.getBoundingClientRect()
-      const [x, y] = corners[index]
-      move(index, [x + offset[0] / rect.width, y + offset[1] / rect.height])
-      onCommit(copyCorners(corners))
+      select(index)
+      drag(index, event, handle)
     })
 
     container.append(handle)
     return handle
   })
+
+  function select(index) {
+    selected = index
+    handles.forEach((handle, i) => handle.classList.toggle('selected', i === index))
+    if (index !== null) onSelect?.(index)
+  }
+
+  // Moves the corner with the pointer until it's let go. `jump` puts it under the pointer
+  // straight away (a click somewhere else); otherwise it moves once the pointer does.
+  function drag(index, event, element, jump = false) {
+    const pointerId = event.pointerId
+    element.setPointerCapture(pointerId)
+    const follow = (e) => {
+      if (e.pointerId === pointerId) moveToPointer(index, e)
+    }
+    const end = (e) => {
+      if (e.pointerId !== pointerId) return
+      element.removeEventListener('pointermove', follow)
+      element.removeEventListener('pointerup', end)
+      element.removeEventListener('pointercancel', end)
+      onCommit(copyCorners(corners))
+    }
+    element.addEventListener('pointermove', follow)
+    element.addEventListener('pointerup', end)
+    element.addEventListener('pointercancel', end)
+    if (jump) moveToPointer(index, event)
+  }
+
+  function moveToPointer(index, event) {
+    const rect = container.getBoundingClientRect()
+    move(index, [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height])
+  }
 
   function move(index, [x, y]) {
     corners[index] = [clamp(x), clamp(y)]
@@ -216,6 +234,40 @@ export function createCornerEditor(container, { onChange, onCommit }) {
     },
     setVisible(visible) {
       handles.forEach((handle) => (handle.hidden = !visible))
+      if (!visible) select(null)
+    },
+    get selected() {
+      return selected
+    },
+    // 1–4 select a corner, the arrow keys move the selected one, Esc deselects it.
+    // Returns true if the key was used.
+    handleKey(event) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return false
+      if (/^[1-4]$/.test(event.key)) {
+        select(Number(event.key) - 1)
+        return true
+      }
+      if (event.key === 'Escape' && selected !== null) {
+        select(null)
+        return true
+      }
+      const step = event.shiftKey ? 10 : 1
+      const offsets = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
+      const offset = offsets[event.key]
+      if (!offset || selected === null) return false
+      event.preventDefault()
+      const rect = container.getBoundingClientRect()
+      const [x, y] = corners[selected]
+      move(selected, [x + offset[0] / rect.width, y + offset[1] / rect.height])
+      onCommit(copyCorners(corners))
+      return true
+    },
+    // A press on the picture (not on a handle) moves the selected corner there, and it
+    // follows the pointer until it's let go. Returns false if no corner is selected.
+    placeSelected(event, element) {
+      if (selected === null) return false
+      drag(selected, event, element, true)
+      return true
     },
   }
 }

@@ -422,8 +422,13 @@ canvas.addEventListener('pointerdown', (event) => {
     addPaperCorner(toImagePoint(event))
     return
   }
-  if (active || calibrating) return
+  if (active) return
   const wantsPan = toolName === 'pan' || spaceHeld || event.button === 1 || event.button === 2
+  if (calibrating && !wantsPan) {
+    // A press on the image moves the selected corner there.
+    if (event.button === 0) cornerEditor.placeSelected(event, canvas)
+    return
+  }
   if (!wantsPan && event.pointerType === 'mouse' && event.button !== 0) return
   canvas.setPointerCapture(event.pointerId)
 
@@ -758,7 +763,6 @@ const resetView = () => setView(1, 0.5, 0.5)
 
 // Zooms while keeping the spot under (x, y) on the stage in place.
 function zoomAround(zoom, x, y) {
-  if (calibrating) return
   const image = imageRect()
   const imageX = (x - image.left) / image.width
   const imageY = (y - image.top) / image.height
@@ -825,6 +829,17 @@ const cornerEditor = createCornerEditor(document.querySelector('#handles-frame')
   onCommit(corners) {
     saveCorners(CAMERA_CORNERS_KEY, corners)
   },
+  // When zoomed in, bring a corner selected with 1–4 into view.
+  onSelect(index) {
+    const image = imageRect()
+    const [x, y] = cameraCorners[index]
+    const left = image.left + x * image.width
+    const top = image.top + y * image.height
+    const margin = 40
+    if (left < margin || top < margin || left > image.stageWidth - margin || top > image.stageHeight - margin) {
+      setView(view.zoom, x, y)
+    }
+  },
 })
 cornerEditor.setCorners(cameraCorners)
 
@@ -837,7 +852,8 @@ function setCameraCorners(corners) {
 
 const HINT_CALIBRATE =
   'First drag the numbered corners in the projector window onto the table corners. Then drag the corners ' +
-  'here onto the same table corners: the projected numbers show which is which. Click Done when they match.'
+  'here onto the same table corners: the projected numbers show which is which. Press 1–4 to select a corner, ' +
+  'then click where it goes or use the arrow keys. Scroll to zoom in. Click Done when they match.'
 
 function showCalibrationHint(text) {
   calibrationHint.hidden = !text
@@ -851,11 +867,7 @@ function setCalibrating(on) {
   resetCornersButton.hidden = !on
   showCalibrationHint(on ? HINT_CALIBRATE : null)
   cornerEditor.setVisible(on)
-  if (on) {
-    hideCursor()
-    // The corner handles are placed on the whole image.
-    resetView()
-  }
+  if (on) hideCursor()
   updateCalibrationStatus()
   surface.requestRender()
 }
@@ -1263,6 +1275,8 @@ window.addEventListener('keydown', (event) => {
     return
   }
   if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
+  // While calibrating, 1–4 select corners instead of colours.
+  if (calibrating && cornerEditor.handleKey(event)) return
 
   if (event.key === 'Escape') {
     if (closeRailMenu()) {

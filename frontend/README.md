@@ -72,7 +72,8 @@ The zoom is digital and only affects the laptop view. The table is unchanged, an
 
 - Scroll over the image, or use the zoom buttons above it.
 - Move the view by dragging with the right mouse button, holding Space, or with the **Move view** tool.
-- **Fit** goes back to the whole image. Calibrating resets it too.
+- **Fit** goes back to the whole image.
+- Zooming also works while calibrating, to place the corners precisely.
 
 ## Vibration
 
@@ -139,8 +140,10 @@ The panel's **Connection** section shows live frame rate, resolution and network
 Do this once per setup, and again whenever the projector, camera or table moves.
 
 1. In **Setup**, click **Calibrate** (or press **C** in the projector window). Both windows show four numbered corners and a grid.
-2. **Projector window:** drag corners 1–4 onto the table corners. Corner 1 is the corner that looks top-left in the camera image, then go clockwise. Click a corner and use the arrow keys to fine-tune (Shift moves 10× further). **R** resets.
-3. **Remote view:** you now see the projected numbers on the table in the camera image. Drag each numbered corner onto the matching one.
+2. **Projector window:** drag corners 1–4 onto the table corners. Corner 1 is the corner that looks top-left in the camera image, then go clockwise. **R** resets.
+3. **Remote view:** you now see the projected numbers on the table in the camera image. Drag each numbered corner onto the matching one. Scroll to zoom in for precision.
+
+In both windows, a corner that's hard to grab can be selected with the keys **1–4** (or by clicking it; the selected corner has a blue ring). Then click where it should go (keep the button down to drag it from there), or fine-tune it with the arrow keys (Shift moves 10× further). **Esc** deselects it.
 4. Click **Done** (or press **C**) to finish. The corners are saved in the browser.
 
 ### Table shape
