@@ -15,16 +15,22 @@ const BROKER_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${locatio
 // Must match the id given to serialBridgePlugin() in vite.config.js.
 const DEVICE = 'uno-01'
 
-// Track numbers on the SD card (0001.mp3, 0002.mp3, …).
+// Track numbers on the SD card. The DFPlayer counts files in the order they were copied onto
+// the card, not by their names. Change a number here to give an action a different sound.
+export const TRACKS = {
+  song: 1,
+  draw: 2, // loops while drawing with the pen, highlighter or fading ink
+  drop: 3, // plays once when a picture is added to the table
+  eraser: 4, // loops while erasing
+}
 export const SOUNDS = [
-  { track: 1, label: 'Sound 1' },
-  { track: 2, label: 'Sound 2' },
-  { track: 3, label: 'Sound 3' },
-  { track: 4, label: 'Sound 4' },
-  { track: 5, label: 'Sound 5' },
+  { track: TRACKS.song, label: 'Song' },
+  { track: TRACKS.draw, label: 'Draw' },
+  { track: TRACKS.drop, label: 'Drop' },
+  { track: TRACKS.eraser, label: 'Eraser' },
 ]
 export const MAX_VOLUME = 30
-// Same as DEFAULT_VOLUME in dfplayer_serial.ino.
+// Each sound has its own volume (0-30). Same as DEFAULT_VOLUME in dfplayer_serial.ino.
 export const DEFAULT_VOLUME = 20
 
 // While drawing
@@ -37,7 +43,11 @@ export function connectSound({ onChange, onEvent = () => {} }) {
   const client = mqtt.connect(BROKER_URL, { reconnectPeriod: 2000, connectTimeout: 5000 })
   const topic = (kind) => `sound/${DEVICE}/${kind}`
   let online = false
-  let volume = DEFAULT_VOLUME
+  // Volume per track. The DFPlayer has one volume, so it's set to the track's volume just
+  // before the track starts (only when it differs from what the Uno has now).
+  const volumes = new Map(SOUNDS.map(({ track }) => [track, DEFAULT_VOLUME]))
+  let deviceVolume = null // what the Uno is set to, or null when unknown
+  let current = 0 // the track started last (looping or playing once)
   let lastState = null
 
   const state = () => (!client.connected ? 'no-broker' : online ? 'online' : 'offline')
@@ -72,12 +82,18 @@ export function connectSound({ onChange, onEvent = () => {} }) {
     if (t === topic('status')) {
       online = text === 'online'
       // The Uno goes back to its default volume when it restarts.
-      if (online) client.publish(topic('command'), `vol ${volume}`)
+      deviceVolume = null
       changed()
     } else if (t === topic('event')) {
       onEvent(text)
     }
   })
+
+  function useVolumeOf(track) {
+    const volume = volumes.get(track) ?? DEFAULT_VOLUME
+    if (volume !== deviceVolume && send(`vol ${volume}`)) deviceVolume = volume
+    current = track
+  }
 
   // ---- Loop a sound while the remote person draws ----
   const drawLoop = (() => {
@@ -103,6 +119,7 @@ export function connectSound({ onChange, onEvent = () => {} }) {
         graceTimer = null
         if (!track || !ready() || playing === track) return
         if (playing) stopNow()
+        useVolumeOf(track)
         send(`loop ${track}`)
         playing = track
         heartbeat = setInterval(() => send('alive'), HEARTBEAT_MS)
@@ -136,6 +153,7 @@ export function connectSound({ onChange, onEvent = () => {} }) {
     play(track) {
       if (!ready()) return false
       drawLoop.reset()
+      useVolumeOf(track)
       return send(`play ${track}`)
     },
     stop() {
@@ -143,13 +161,13 @@ export function connectSound({ onChange, onEvent = () => {} }) {
       drawLoop.reset()
       return send('stop')
     },
-    get volume() {
-      return volume
+    volumeOf(track) {
+      return volumes.get(track) ?? DEFAULT_VOLUME
     },
-    // Remembered, and sent again whenever the Uno comes back.
-    setVolume(value) {
-      volume = Math.max(0, Math.min(MAX_VOLUME, Math.round(value)))
-      send(`vol ${volume}`)
+    // Used the next time the track starts, and straight away if it's the one playing now.
+    setVolume(track, value) {
+      volumes.set(track, Math.max(0, Math.min(MAX_VOLUME, Math.round(value))))
+      if (track === current) useVolumeOf(track)
     },
     // Call when a stroke begins, with the track to loop (0 for none), and when it ends.
     startDrawing: (track) => drawLoop.start(track),

@@ -12,7 +12,7 @@ import {
 import { onMessage, send } from './channel.js'
 import { fillIcons, icon } from './icons.js'
 import { createMediaLayer, openCamera } from './media.js'
-import { DEFAULT_VOLUME, SOUNDS, connectSound } from './sound.js'
+import { DEFAULT_VOLUME, MAX_VOLUME, SOUNDS, TRACKS, connectSound } from './sound.js'
 import { DEVICES, PATTERNS, connectVibration } from './vibration.js'
 import {
   MAX_WIDTH,
@@ -1364,6 +1364,7 @@ function tablePointOr(event) {
 
 async function addImages(files, [x, y]) {
   // Several pictures at once are fanned out a little, so they don't hide each other.
+  let added = false
   for (const [i, file] of files.entries()) {
     try {
       const { blob, aspect } = await prepareImage(file)
@@ -1379,10 +1380,13 @@ async function addImages(files, [x, y]) {
         opacity: 1,
         showOnLaptop: false,
       })
+      added = true
     } catch {
       showNotice(`Couldn't open ${file.name} as a picture.`)
     }
   }
+  // A "placing down" sound at the table, once even when several pictures arrive together.
+  if (added) sound.play(TRACKS.drop)
 }
 
 async function addCamera() {
@@ -1590,9 +1594,11 @@ const soundNote = document.querySelector('#sound-note')
 const soundButton = document.querySelector('#sound-button')
 const soundMenu = document.querySelector('#sound-menu')
 const drawSoundSelect = document.querySelector('#draw-sound')
-const soundVolumeInput = document.querySelector('#sound-volume')
-const DRAW_SOUND_KEY = 'drawSound'
-const SOUND_VOLUME_KEY = 'soundVolume'
+const soundVolumes = document.querySelector('#sound-volumes')
+// Stores a track number; renamed when the track order changed, so an old saved choice doesn't pick the song.
+const DRAW_SOUND_KEY = 'drawSoundTrack'
+const SOUND_VOLUME_KEY = 'soundVolume' // the single volume from before each sound had its own
+const SOUND_VOLUMES_KEY = 'soundVolumes' // { track: volume }
 
 const SOUND_STATES = {
   online: ['ok', 'Sound on', 'The Arduino is connected and ready.'],
@@ -1607,13 +1613,13 @@ const SOUND_STATES = {
 }
 
 // Tools that loop a sound while drawing. `null` uses the "While drawing" choice in Setup;
-// put a track number here to give a tool its own sound.
-const DRAWING_SOUNDS = { pen: null, highlighter: null, fading: null, eraser: null }
-// On by default: sound 1.
-let drawSound = Number(loadSetting(DRAW_SOUND_KEY) ?? 1)
+// a track number gives a tool its own sound. "Off" in Setup silences all of them.
+const DRAWING_SOUNDS = { pen: null, highlighter: null, fading: null, eraser: TRACKS.eraser }
+// On by default: the draw sound.
+let drawSound = Number(loadSetting(DRAW_SOUND_KEY) ?? TRACKS.draw)
 
 function drawingSound(tool) {
-  if (!Object.hasOwn(DRAWING_SOUNDS, tool)) return 0
+  if (!Object.hasOwn(DRAWING_SOUNDS, tool) || !drawSound) return 0
   return DRAWING_SOUNDS[tool] ?? drawSound
 }
 
@@ -1667,14 +1673,43 @@ drawSoundSelect.addEventListener('change', () => {
   saveSetting(DRAW_SOUND_KEY, String(drawSound))
 })
 
-const savedVolume = Number(loadSetting(SOUND_VOLUME_KEY))
-sound.setVolume(Number.isFinite(savedVolume) && loadSetting(SOUND_VOLUME_KEY) !== undefined ? savedVolume : DEFAULT_VOLUME)
-soundVolumeInput.value = String(sound.volume)
-// Sent when the slider is let go, so dragging doesn't flood the Arduino with commands.
-soundVolumeInput.addEventListener('change', () => {
-  sound.setVolume(Number(soundVolumeInput.value))
-  saveSetting(SOUND_VOLUME_KEY, String(sound.volume))
-})
+// One volume slider per sound, so a quiet recording (e.g. the eraser) can be turned up on its own.
+function loadSoundVolumes() {
+  try {
+    return JSON.parse(loadSetting(SOUND_VOLUMES_KEY) ?? '{}')
+  } catch {
+    return {}
+  }
+}
+const savedVolumes = loadSoundVolumes()
+const oldVolume = Number(loadSetting(SOUND_VOLUME_KEY) ?? DEFAULT_VOLUME)
+for (const { track } of SOUNDS) sound.setVolume(track, Number(savedVolumes[track] ?? oldVolume))
+
+soundVolumes.replaceChildren(
+  ...SOUNDS.map(({ track, label }) => {
+    const row = document.createElement('label')
+    row.className = 'slider setup-field'
+    const input = Object.assign(document.createElement('input'), {
+      type: 'range',
+      min: '0',
+      max: String(MAX_VOLUME),
+      step: '1',
+      value: String(sound.volumeOf(track)),
+    })
+    input.setAttribute('aria-label', `${label} volume`)
+    const value = Object.assign(document.createElement('span'), { className: 'volume-value', textContent: input.value })
+    input.addEventListener('input', () => (value.textContent = input.value))
+    // Sent when the slider is let go, so dragging doesn't flood the Arduino with commands.
+    input.addEventListener('change', () => {
+      sound.setVolume(track, Number(input.value))
+      const volumes = loadSoundVolumes()
+      volumes[track] = sound.volumeOf(track)
+      saveSetting(SOUND_VOLUMES_KEY, JSON.stringify(volumes))
+    })
+    row.append(label, input, value)
+    return row
+  }),
+)
 
 // --- Camera ------------------------------------------------------------------------
 

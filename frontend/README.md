@@ -105,7 +105,9 @@ The page reaches Mosquitto through the dev server (at `/mqtt`), so it also works
 An Arduino Uno with a DFPlayer Mini plays sounds at the table.
 
 - **Sound** in the tools on the left plays one of the 5 sounds once, or stops whatever is playing.
-- **While drawing:** a sound loops while the remote person draws with the pen, highlighter, fading ink or eraser. It stops 250 ms after the pen lifts, so lifting between letters doesn't stutter. It's on by default (Sound 1); Setup has the choice (or Off) and the volume.
+- **Tracks on the SD card:** 1 Song, 2 Draw, 3 Drop, 4 Eraser (the DFPlayer counts files in the order they were copied onto the card, not by name). Each sound has its own volume slider in Setup (saved in the browser), so a quiet recording like the eraser can be turned up on its own. The numbers live in `TRACKS` in `src/sound.js`.
+- **While drawing:** the Draw sound loops while the remote person draws with the pen, highlighter or fading ink, and the Eraser sound while they erase. It stops 250 ms after the pen lifts, so lifting between letters doesn't stutter. Setup has the choice for the pen tools (Off silences the eraser too).
+- **Adding a picture** plays the Drop sound once.
 - To give a tool its own sound, put a track number for it in `DRAWING_SOUNDS` in `src/remote.js`.
 
 The top bar shows **Sound on** when the Arduino is ready. Otherwise it says what's missing, and Setup shows the last error the Arduino reported.

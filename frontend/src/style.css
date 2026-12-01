@@ -575,6 +575,28 @@ body {
   color: var(--text);
 }
 
+/* One volume slider per sound */
+.setup-subhead {
+  margin: 0.6rem 0 0.3rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.sound-volumes {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.sound-volumes .setup-field {
+  display: grid;
+  grid-template-columns: 4rem 1fr 1.5rem;
+}
+
+.sound-volumes .volume-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Phone camera controls, inside the setup panel */
 
 .phone-panel h2 {
