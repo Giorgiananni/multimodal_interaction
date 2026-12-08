@@ -31,7 +31,6 @@ struct Pattern {
 const Pattern PATTERNS[] = {
   {"empty",  "",              TFT_BLACK,     0,   {0}},
   {"short",  "hello", TFT_BLUE,    200, {150, 0}},
-  {"long",   "listen to me",     TFT_GREEN,     200, {800, 0}},
   {"double", "psss",      TFT_ORANGE,    200, {120, 120, 120, 0}},
   {"triple", "hurry up",  TFT_YELLOW,    200, {120, 100, 120, 100, 120, 0}},
   {"strong", "URGENT",        TFT_RED,       255, {400, 0}},

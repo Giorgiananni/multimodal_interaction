@@ -1487,7 +1487,7 @@ function menuItem({ label, text = '', data }) {
 
 // --- Vibration ---------------------------------------------------------------------
 //
-// Tap vibrates the shoulder device while it's held down; Patterns plays one of the
+// Tap vibrates the wrist device while it's held down; Patterns plays one of the
 // patterns the device knows. See vibration.js.
 
 const vibrationStatus = document.querySelector('#status-vibration')

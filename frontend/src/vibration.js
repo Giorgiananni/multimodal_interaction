@@ -1,4 +1,4 @@
-// Vibration on the shoulder device (M5Core2), through the Mosquitto broker that the dev
+// Vibration on the wrist device (M5Core2), through the Mosquitto broker that the dev
 // server starts (see vite.config.js and mosquitto.conf). The messages match
 // remote_multiplebuttons.ino on the main branch, so the sketch doesn't need changing:
 //
@@ -18,7 +18,6 @@ export const DEVICES = ['core2-01']
 // The names the sketch knows, and the text it shows on its screen for each.
 export const PATTERNS = [
   { name: 'short', label: 'Short', text: 'hello' },
-  { name: 'long', label: 'Long', text: 'listen to me' },
   { name: 'double', label: 'Double', text: 'psss' },
   { name: 'triple', label: 'Triple', text: 'hurry up' },
   { name: 'strong', label: 'Strong', text: 'URGENT' },

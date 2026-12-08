@@ -14,7 +14,8 @@
 import mqtt from 'mqtt'
 import { SerialPort, ReadlineParser } from 'serialport'
 
-// Arduino, Arduino (.org), CH340 clones, FTDI, CP210x
+// Arduino, Arduino (.org), CH340 clones, FTDI, CP210x, most likely first. The clone chips are
+// also on other boards (the M5Core2 uses a CP210x), so a genuine Arduino always wins.
 const USB_VENDORS = ['2341', '2a03', '1a86', '0403', '10c4']
 const RETRY_MS = 3000
 const REPLY_TIMEOUT_MS = 700   // the Uno answers in ~30 ms; the DFPlayer library waits up to 500 ms for its ACK
@@ -110,7 +111,8 @@ export function startSerialBridge({ id = 'uno-01', baudRate = 9600, broker = 'ws
   async function findPort() {
     if (process.env.SERIAL_PORT) return process.env.SERIAL_PORT
     const ports = await SerialPort.list()
-    const match = ports.find((p) => USB_VENDORS.includes((p.vendorId ?? '').toLowerCase()))
+    const rank = (p) => USB_VENDORS.indexOf((p.vendorId ?? '').toLowerCase())
+    const match = ports.filter((p) => rank(p) >= 0).sort((a, b) => rank(a) - rank(b))[0]
     return match?.path
   }
 

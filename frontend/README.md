@@ -1,6 +1,6 @@
-# Interactive projection for hybrid meeting rooms
+# T.A.P.L.E. web app
 
-A web app prototype. The remote person draws on the camera image of the table, and the projector shows only the drawings, on black.
+The web app of the prototype. The remote person draws on the camera image of the table, and the projector shows only the drawings, on black. The repository's [README](../README.md) lists the other parts (Arduino sketches and 3D models).
 
 ## Run
 
@@ -77,10 +77,10 @@ The zoom is digital and only affects the laptop view. The table is unchanged, an
 
 ## Vibration
 
-The remote person can get the attention of someone at the table through a vibrating M5Core2 on their shoulder. The tools on the left have:
+The remote person can get the attention of someone at the table through a vibrating M5Core2 on their wrist. The tools on the left have:
 
 - **Tap:** vibrates while you hold the button down, and stops when you let go (also if the pointer slides off, or the window loses focus).
-- **Patterns:** plays one of the device's patterns: Short, Long, Double, Triple or Strong. The device shows a word for each on its screen ("hello" … "URGENT").
+- **Patterns:** plays one of the device's patterns: Short, Double, Triple or Strong. The device shows a word and a coloured background for each on its screen ("hello", "psss", "hurry up", "URGENT").
 
 The top bar shows **Vibration on** when the device is connected. Otherwise it says whether the device or the broker is missing, and so do the buttons when you press them. Setup has the device list.
 
@@ -91,7 +91,7 @@ The page and the device talk through Mosquitto, an MQTT broker running on this l
 1. Install Mosquitto: https://mosquitto.org/download/. `npm run dev` starts and stops it, with the settings in `mosquitto.conf`. If it's installed elsewhere, set `MOSQUITTO_PATH`.
 2. If the Mosquitto Windows service is running, stop it (`Stop-Service mosquitto` in an admin PowerShell). Otherwise it shares port 1883 with ours on this laptop, which makes problems hard to follow.
 3. Put the laptop and the M5Core2 on the same Wi-Fi. A phone hotspot works best.
-4. In `remote_multiplebuttons.ino`, set `WIFI_SSID`, `WIFI_PASS` and `MQTT_HOST` (this laptop's IP address on that Wi-Fi), and upload it to the M5Core2. With the laptop's own Windows mobile hotspot, `MQTT_HOST` is always `192.168.137.1`.
+4. In `vibration_arduino_code/remote_multiplebuttons.ino` (in the repository root), set `WIFI_SSID`, `WIFI_PASS` and `MQTT_HOST` (this laptop's IP address on that Wi-Fi), and upload it to the M5Core2. With the laptop's own Windows mobile hotspot, `MQTT_HOST` is always `192.168.137.1`.
 5. If the device stays offline, allow port 1883 through Windows Firewall (admin PowerShell):
 
    ```powershell
@@ -104,7 +104,7 @@ The page reaches Mosquitto through the dev server (at `/mqtt`), so it also works
 
 An Arduino Uno with a DFPlayer Mini plays sounds at the table.
 
-- **Sound** in the tools on the left plays one of the 5 sounds once, or stops whatever is playing.
+- **Sound** in the tools on the left plays one of the 4 sounds once, or stops whatever is playing.
 - **Tracks on the SD card:** 1 Song, 2 Draw, 3 Drop, 4 Eraser (the DFPlayer counts files in the order they were copied onto the card, not by name). Each sound has its own volume slider in Setup (saved in the browser), so a quiet recording like the eraser can be turned up on its own. The numbers live in `TRACKS` in `src/sound.js`.
 - **While drawing:** the Draw sound loops while the remote person draws with the pen, highlighter or fading ink, and the Eraser sound while they erase. It stops 250 ms after the pen lifts, so lifting between letters doesn't stutter. Setup has the choice for the pen tools (Off silences the eraser too).
 - **Adding a picture** plays the Drop sound once.
@@ -114,10 +114,10 @@ The top bar shows **Sound on** when the Arduino is ready. Otherwise it says what
 
 ### Setting it up
 
-1. Wire the DFPlayer as in `dfplayer_example` (DFPlayer TX to pin 10, RX to pin 11 through a 1 kΩ resistor). Put the sounds on the SD card as `0001.mp3`, `0002.mp3`, …
-2. Upload `dfplayer_serial` to the Uno (it needs the DFRobotDFPlayerMini library) and keep it plugged into the laptop by USB.
+1. Wire the DFPlayer to the Uno: DFPlayer TX to pin 10, DFPlayer RX to pin 11 through a 1 kΩ resistor, and the transducer to the DFPlayer's speaker outputs. Put the sounds on the SD card as `0001.mp3`, `0002.mp3`, … in the track order above.
+2. Upload `sound_arduino_code/dfplayer_serial.ino` (in the repository root) to the Uno. It needs the DFRobotDFPlayerMini library. Keep the Uno plugged into the laptop by USB.
 3. Close the Arduino Serial Monitor: only one program can use the port.
-4. `npm run dev` also starts the bridge between Mosquitto and the Uno (`server/serial-bridge.js`). It finds the Uno by itself; to pick the port by hand, set `SERIAL_PORT=COM5`. Its messages in the dev server's terminal start with `[bridge]`.
+4. `npm run dev` also starts the bridge between Mosquitto and the Uno (`server/serial-bridge.js`). It finds the Uno by itself, and prefers a genuine Arduino over other USB serial devices such as the M5Core2 when both are plugged in. To pick the port by hand, set `SERIAL_PORT=COM5`. Its messages in the dev server's terminal start with `[bridge]`.
 
 To test the sketch on its own, use the Serial Monitor at 9600 baud with Newline: `play 1`, `loop 1`, `stop`, `vol 15`. A `loop` stops after 1.5 s unless you keep typing `alive`: that's the safety stop if the page closes mid-stroke.
 
@@ -145,8 +145,9 @@ Do this once per setup, and again whenever the projector, camera or table moves.
 2. **Projector window:** drag corners 1–4 onto the table corners. Corner 1 is the corner that looks top-left in the camera image, then go clockwise. **R** resets.
 3. **Remote view:** you now see the projected numbers on the table in the camera image. Drag each numbered corner onto the matching one. Scroll to zoom in for precision.
 
-In both windows, a corner that's hard to grab can be selected with the keys **1–4** (or by clicking it; the selected corner has a blue ring). Then click where it should go (keep the button down to drag it from there), or fine-tune it with the arrow keys (Shift moves 10× further). **Esc** deselects it.
 4. Click **Done** (or press **C**) to finish. The corners are saved in the browser.
+
+In both windows, a corner that's hard to grab can be selected with the keys **1–4** (or by clicking it; the selected corner has a blue ring). Then click where it should go (keep the button down to drag it from there), or fine-tune it with the arrow keys (Shift moves 10× further). **Esc** deselects it.
 
 ### Table shape
 
